@@ -10,7 +10,7 @@ the behavior with the linked Go implementation and check the cases listed
 here. If upstream solves the same problem, record which local workaround
 can be retired and what still depends on the host.
 
-## Unreleased
+## 0.2.1
 
 - **Scan All Libraries** — [RequestScan](../server/library/scan/scan.go)
   records RefreshMediaLibraryTask progress when it queues work. Jellyfin Web

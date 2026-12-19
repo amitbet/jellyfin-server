@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.1
 
 - Scan All Libraries now shows that a scan is running as soon as the server queues it, even for scans that finish in one batch.
 
