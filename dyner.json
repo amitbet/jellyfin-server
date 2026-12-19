@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "source": ".",
+  "content": "content",
+  "manifest": "app.json",
+  "build": {
+    "command": ["npm", "run", "build"],
+    "output": "content"
+  }
+}

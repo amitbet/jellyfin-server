@@ -1,0 +1,10 @@
+Jellyfin is Copyright (c) the Jellyfin contributors (https://github.com/jellyfin/jellyfin/blob/v10.11.11/CONTRIBUTORS.md),
+and derived from Emby (Copyright (c) Media Browser / Emby contributors), licensed under GPL-2.0.
+jellyfin-web is Copyright (c) the jellyfin-web contributors, licensed under GPL-2.0; its bundled
+third-party notices are included inside web.zip.
+
+The Go code in this package translates Jellyfin's C# server logic, and embeds Jellyfin's
+localization data (Emby.Server.Implementations/Localization: Core/*.json, Ratings/*.json,
+countries.json, iso6392.txt). The whole package is therefore distributed under GPL-2.0.
+"Jellyfin" is used only to describe API compatibility; this package is not affiliated with
+or endorsed by the Jellyfin project, and its icon is original artwork.

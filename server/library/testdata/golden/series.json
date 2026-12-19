@@ -1,0 +1,74 @@
+{
+  "AirDays": [
+    "Friday"
+  ],
+  "AirTime": "20:00",
+  "BackdropImageTags": [
+    "\u003chex\u003e"
+  ],
+  "CanDelete": false,
+  "CanDownload": false,
+  "ChannelId": null,
+  "ChildCount": 1,
+  "DateCreated": "\u003cdate\u003e",
+  "DateLastMediaAdded": "\u003cdate\u003e",
+  "DisplayPreferencesId": "\u003cid:Shows/Firefly\u003e",
+  "EnableMediaSourceDisplay": true,
+  "Etag": "\u003chex\u003e",
+  "ExternalUrls": [],
+  "GenreItems": [
+    {
+      "Id": "\u003chex\u003e",
+      "Name": "Science Fiction"
+    },
+    {
+      "Id": "\u003chex\u003e",
+      "Name": "Western"
+    }
+  ],
+  "Genres": [
+    "Science Fiction",
+    "Western"
+  ],
+  "Id": "\u003cid:Shows/Firefly\u003e",
+  "ImageBlurHashes": {},
+  "ImageTags": {
+    "Logo": "\u003chex\u003e",
+    "Primary": "\u003chex\u003e"
+  },
+  "IsFolder": true,
+  "LocalTrailerCount": 0,
+  "LocationType": "FileSystem",
+  "LockData": false,
+  "LockedFields": [],
+  "MediaType": "Unknown",
+  "Name": "Firefly",
+  "OfficialRating": "TV-14",
+  "ParentId": "\u003chex\u003e",
+  "Path": "\u003cmedia\u003e/Shows/Firefly",
+  "People": [],
+  "PlayAccess": "Full",
+  "PrimaryImageAspectRatio": 0.68,
+  "ProductionYear": 2002,
+  "ProviderIds": {},
+  "RecursiveItemCount": 3,
+  "RemoteTrailers": [],
+  "ServerId": "\u003cserver\u003e",
+  "SortName": "firefly",
+  "SpecialFeatureCount": 0,
+  "Status": "Ended",
+  "Studios": [],
+  "Taglines": [],
+  "Tags": [],
+  "Type": "Series",
+  "UserData": {
+    "IsFavorite": false,
+    "ItemId": "\u003cid:Shows/Firefly\u003e",
+    "Key": "\u003cid:Shows/Firefly\u003e",
+    "PlayCount": 0,
+    "PlaybackPositionTicks": 0,
+    "Played": false,
+    "PlayedPercentage": 0,
+    "UnplayedItemCount": 3
+  }
+}

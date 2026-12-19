@@ -1,0 +1,27 @@
+# Changelog
+
+## Unreleased
+
+- Password hashing (PBKDF2-SHA512) runs on the host through `host.crypto.pbkdf2` with
+  `hash: "SHA-512"` after a one-time known-answer check: sign-in and password changes drop from
+  ~2.7 s of serialized guest CPU to ~0.1 s. Older agents fall back to hashing in the guest.
+- fMP4/TS HLS playlists fold a final segment shorter than 0.5 s into the previous one. ffmpeg cuts
+  only on video key frames and never writes that tail (container audio a few ms past the last
+  frame), so the request for it failed and jellyfin-web stopped with a playback error at the end.
+- Security fixes (see README "Security"): wizard token revocation and LAN-only wizard access before
+  setup, library visibility for items opened by id and Ids queries, stream access needs a token or
+  an authorized play session, raster-only image uploads and text-only subtitle uploads with
+  nosniff/sandbox headers, a bounded image cache and a single bitrate-test blob,
+  EnableRemoteAccess/RemoteIPFilter enforcement, sign-in throttling, the last administrator is never
+  locked out plus an owner recovery route, playlist visibility, route permission policies,
+  Quick Connect code collisions and per-address limits, a regex step budget, generic 5xx errors and
+  a validated splash screen location.
+- HLS WebVTT time map back to upstream's MPEGTS:900000 for MPEG-TS segments (the agent now uses
+  upstream's ffmpeg HLS arguments); the dev server's HLS uses the agent's arguments.
+- First release: a Go port of the Jellyfin 10.11.11 server API that runs as a DynApp hosted Wasm server.
+- Startup wizard, users, sign-in (passwords, API keys, Quick Connect), sessions, devices, display
+  preferences, server and named configuration, branding, localization, activity log, scheduled tasks
+  and the WebSocket (/socket) with keep-alive and live session updates.
+- Ships the Jellyfin web client 10.11.11 at /web/, unmodified except that the CJK Noto Sans font
+  files are left out to fit Dyner's package size limit; Chinese, Japanese and Korean text uses
+  system fonts.

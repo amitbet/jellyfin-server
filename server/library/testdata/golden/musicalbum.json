@@ -1,0 +1,76 @@
+{
+  "AlbumArtist": "Pink Floyd",
+  "AlbumArtists": [
+    {
+      "Id": "\u003chex\u003e",
+      "Name": "Pink Floyd"
+    }
+  ],
+  "ArtistItems": [
+    {
+      "Id": "\u003chex\u003e",
+      "Name": "Pink Floyd"
+    }
+  ],
+  "Artists": [
+    "Pink Floyd"
+  ],
+  "BackdropImageTags": [],
+  "CanDelete": false,
+  "CanDownload": false,
+  "ChannelId": null,
+  "ChildCount": 1,
+  "DateCreated": "\u003cdate\u003e",
+  "DateLastMediaAdded": "\u003cdate\u003e",
+  "DisplayPreferencesId": "\u003cid:Music/Pink Floyd/The Wall\u003e",
+  "EnableMediaSourceDisplay": true,
+  "Etag": "\u003chex\u003e",
+  "ExternalUrls": [],
+  "GenreItems": [
+    {
+      "Id": "\u003chex\u003e",
+      "Name": "Rock"
+    }
+  ],
+  "Genres": [
+    "Rock"
+  ],
+  "Id": "\u003cid:Music/Pink Floyd/The Wall\u003e",
+  "ImageBlurHashes": {},
+  "ImageTags": {
+    "Primary": "\u003chex\u003e"
+  },
+  "IsFolder": true,
+  "LocalTrailerCount": 0,
+  "LocationType": "FileSystem",
+  "LockData": false,
+  "LockedFields": [],
+  "MediaType": "Unknown",
+  "Name": "The Wall",
+  "ParentId": "\u003chex\u003e",
+  "Path": "\u003cmedia\u003e/Music/Pink Floyd/The Wall",
+  "People": [],
+  "PlayAccess": "Full",
+  "PrimaryImageAspectRatio": 1,
+  "ProductionYear": 1979,
+  "ProviderIds": {},
+  "RecursiveItemCount": 1,
+  "RemoteTrailers": [],
+  "ServerId": "\u003cserver\u003e",
+  "SortName": "wall",
+  "SpecialFeatureCount": 0,
+  "Studios": [],
+  "Taglines": [],
+  "Tags": [],
+  "Type": "MusicAlbum",
+  "UserData": {
+    "IsFavorite": false,
+    "ItemId": "\u003cid:Music/Pink Floyd/The Wall\u003e",
+    "Key": "\u003cid:Music/Pink Floyd/The Wall\u003e",
+    "PlayCount": 0,
+    "PlaybackPositionTicks": 0,
+    "Played": false,
+    "PlayedPercentage": 0,
+    "UnplayedItemCount": 1
+  }
+}

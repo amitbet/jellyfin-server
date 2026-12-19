@@ -1,0 +1,69 @@
+{
+  "Items": [
+    {
+      "BackdropImageTags": [
+        "\u003chex\u003e"
+      ],
+      "ChannelId": null,
+      "CommunityRating": 8.5,
+      "Container": "mkv",
+      "Id": "\u003cid:Movies/Alien (1979)/Alien.mkv\u003e",
+      "ImageBlurHashes": {
+        "Primary": {
+          "\u003chex\u003e": "LEHV6nWB2yk8"
+        }
+      },
+      "ImageTags": {
+        "Primary": "\u003chex\u003e"
+      },
+      "IsFolder": false,
+      "LocationType": "FileSystem",
+      "MediaType": "Video",
+      "Name": "Alien",
+      "OfficialRating": "R",
+      "PremiereDate": "\u003cdate\u003e",
+      "PrimaryImageAspectRatio": 0.6666666666666666,
+      "ProductionYear": 1979,
+      "RunTimeTicks": 70000000000,
+      "ServerId": "\u003cserver\u003e",
+      "Type": "Movie",
+      "UserData": {
+        "IsFavorite": false,
+        "ItemId": "\u003cid:Movies/Alien (1979)/Alien.mkv\u003e",
+        "Key": "\u003cid:Movies/Alien (1979)/Alien.mkv\u003e",
+        "PlayCount": 0,
+        "PlaybackPositionTicks": 0,
+        "Played": false
+      },
+      "VideoType": "VideoFile"
+    },
+    {
+      "BackdropImageTags": [],
+      "ChannelId": null,
+      "CommunityRating": 8.1,
+      "Id": "\u003cid:Movies/Blade Runner (1982)/br.mkv\u003e",
+      "ImageBlurHashes": {},
+      "ImageTags": {},
+      "IsFolder": false,
+      "LocationType": "FileSystem",
+      "MediaType": "Video",
+      "Name": "Blade Runner",
+      "OfficialRating": "R",
+      "ProductionYear": 1982,
+      "RunTimeTicks": 70000000000,
+      "ServerId": "\u003cserver\u003e",
+      "Type": "Movie",
+      "UserData": {
+        "IsFavorite": false,
+        "ItemId": "\u003cid:Movies/Blade Runner (1982)/br.mkv\u003e",
+        "Key": "\u003cid:Movies/Blade Runner (1982)/br.mkv\u003e",
+        "PlayCount": 0,
+        "PlaybackPositionTicks": 0,
+        "Played": false
+      },
+      "VideoType": "VideoFile"
+    }
+  ],
+  "StartIndex": 0,
+  "TotalRecordCount": 4
+}

@@ -1,0 +1,12 @@
+{
+  "name": "dynapp-jellyfin-server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node build.mjs --test",
+    "dev": "cd server && go run ./cmd/devserver",
+    "smoke": "node scripts/smoke.mjs"
+  }
+}

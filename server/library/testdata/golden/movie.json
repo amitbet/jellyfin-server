@@ -1,0 +1,111 @@
+{
+  "BackdropImageTags": [
+    "\u003chex\u003e"
+  ],
+  "CanDelete": false,
+  "CanDownload": true,
+  "ChannelId": null,
+  "Chapters": [],
+  "CommunityRating": 8.5,
+  "Container": "mkv",
+  "DateCreated": "\u003cdate\u003e",
+  "DisplayPreferencesId": "\u003cid:Movies/Alien (1979)/Alien.mkv\u003e",
+  "EnableMediaSourceDisplay": true,
+  "Etag": "\u003chex\u003e",
+  "ExternalUrls": [
+    {
+      "Name": "IMDb",
+      "Url": "https://www.imdb.com/title/tt0078748"
+    },
+    {
+      "Name": "TheMovieDb",
+      "Url": "https://www.themoviedb.org/movie/348"
+    }
+  ],
+  "GenreItems": [
+    {
+      "Id": "\u003chex\u003e",
+      "Name": "Horror"
+    },
+    {
+      "Id": "\u003chex\u003e",
+      "Name": "Science Fiction"
+    }
+  ],
+  "Genres": [
+    "Horror",
+    "Science Fiction"
+  ],
+  "Height": 1080,
+  "Id": "\u003cid:Movies/Alien (1979)/Alien.mkv\u003e",
+  "ImageBlurHashes": {
+    "Primary": {
+      "\u003chex\u003e": "LEHV6nWB2yk8"
+    }
+  },
+  "ImageTags": {
+    "Primary": "\u003chex\u003e"
+  },
+  "IsFolder": false,
+  "IsHD": true,
+  "LocalTrailerCount": 0,
+  "LocationType": "FileSystem",
+  "LockData": false,
+  "LockedFields": [],
+  "MediaStreams": [],
+  "MediaType": "Video",
+  "Name": "Alien",
+  "OfficialRating": "R",
+  "Overview": "In space no one can hear you scream.",
+  "ParentId": "\u003chex\u003e",
+  "Path": "\u003cmedia\u003e/Movies/Alien (1979)/Alien.mkv",
+  "People": [
+    {
+      "Id": "\u003chex\u003e",
+      "Name": "Sigourney Weaver",
+      "Role": "Ripley",
+      "Type": "Actor"
+    },
+    {
+      "Id": "\u003chex\u003e",
+      "Name": "Ridley Scott",
+      "Type": "Director"
+    }
+  ],
+  "PlayAccess": "Full",
+  "PremiereDate": "\u003cdate\u003e",
+  "PrimaryImageAspectRatio": 0.6666666666666666,
+  "ProductionLocations": [],
+  "ProductionYear": 1979,
+  "ProviderIds": {
+    "Imdb": "tt0078748",
+    "Tmdb": "348"
+  },
+  "RemoteTrailers": [],
+  "RunTimeTicks": 70000000000,
+  "ServerId": "\u003cserver\u003e",
+  "SortName": "alien",
+  "SpecialFeatureCount": 0,
+  "Studios": [
+    {
+      "Id": "\u003chex\u003e",
+      "Name": "20th Century Fox"
+    }
+  ],
+  "Taglines": [],
+  "Tags": [
+    "classic"
+  ],
+  "Trickplay": {},
+  "Type": "Movie",
+  "UserData": {
+    "IsFavorite": false,
+    "ItemId": "\u003cid:Movies/Alien (1979)/Alien.mkv\u003e",
+    "Key": "\u003cid:Movies/Alien (1979)/Alien.mkv\u003e",
+    "PlayCount": 0,
+    "PlaybackPositionTicks": 0,
+    "Played": false
+  },
+  "VideoType": "VideoFile",
+  "Width": 1920
+}
