@@ -62,14 +62,15 @@ func OnStart(_ *wasmserver.HookContext) error {
 // which the job sees through TakeJobRequest). Report progress with
 // SetJobProgress / FinishJob (tasks.go).
 type Job struct {
-	Name        string
-	Run         func(nowMs int64) (int64, error)
-	Key         string // e.g. "RefreshLibrary"; "" hides the job from ScheduledTasks
-	Description string
-	Category    string // e.g. "Library", "Maintenance"
-	Hidden      bool
-	Trigger     func() error // optional; called when an admin starts the task
-	Cancel      func() error // optional; DELETE /ScheduledTasks/Running/{id}
+	Name                string
+	Run                 func(nowMs int64) (int64, error)
+	Key                 string // e.g. "RefreshLibrary"; "" hides the job from ScheduledTasks
+	Description         string
+	Category            string // e.g. "Library", "Maintenance"
+	Hidden              bool
+	DeferDuringPlayback bool
+	Trigger             func() error // optional; called when an admin starts the task
+	Cancel              func() error // optional; DELETE /ScheduledTasks/Running/{id}
 }
 
 var jobs []*Job
@@ -88,7 +89,12 @@ func OnJob(ctx *wasmserver.HookContext) (int64, error) {
 		invalidateConfig()
 	}
 	next := int64(MaxIdleMs)
+	playing := playbackActive(ctx.Now)
 	for _, j := range jobs {
+		if playing && j.DeferDuringPlayback {
+			next = min(next, 5000)
+			continue
+		}
 		after, err := j.Run(ctx.Now)
 		if err != nil {
 			wasmserver.Log("error", "job", j.Name, err.Error())

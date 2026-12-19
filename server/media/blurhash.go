@@ -180,7 +180,7 @@ var storeBlurHash = func(itemID, imgPath, hash string, w, h int) {
 func init() {
 	// Background fill of missing hashes (UpdateImagesAsync runs during
 	// scans upstream), a few images per run.
-	jf.AddJob(&jf.Job{Name: "media-blurhash", Run: func(nowMs int64) (int64, error) {
+	jf.AddJob(&jf.Job{Name: "media-blurhash", DeferDuringPlayback: true, Run: func(nowMs int64) (int64, error) {
 		var rows []struct {
 			ItemId string `json:"ItemId"`
 			Path   string `json:"Path"`

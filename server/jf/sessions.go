@@ -181,6 +181,20 @@ func GetSession(id string) (*Session, error) {
 	return decodeSession(row.Data), nil
 }
 
+// The worker runs in a separate Wasm instance. Check persisted playback
+// progress so a disconnected client cannot indefinitely stall library work.
+func playbackActive(nowMs int64) bool {
+	cutoff := nowMs - time.Minute.Milliseconds()
+	var row struct{ Active int }
+	ok, err := QueryOne(&row, `SELECT 1 AS Active FROM _Sessions
+		WHERE LastActivity >= ?
+		AND json_extract(Data, '$.PlayState.MediaSourceId') IS NOT NULL
+		AND json_extract(Data, '$.PlayState.IsPaused') = 0
+		AND unixepoch(json_extract(Data, '$.LastPlaybackCheckIn')) >= ?
+		LIMIT 1`, cutoff, cutoff/1000)
+	return err == nil && ok
+}
+
 // ListSessions returns every session, most recently active first.
 func ListSessions() ([]*Session, error) {
 	var rows []sessionRow

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.2
+
+- Give playback priority over library scans, metadata lookups and artwork processing. Background work resumes after pause, stop or a minute without playback updates.
+- Generate image placeholders in the background to keep the request worker available for video segments.
+- Show playback method and encoder settings in the server log.
+
 ## 0.1.1
 
 - Retry missing movie posters and frame grabs during regular library scans. Use TMDb's default poster when the language-filtered list is empty.

@@ -67,13 +67,14 @@ func init() {
 		`CREATE TABLE IF NOT EXISTS ScanMeta (Key TEXT PRIMARY KEY, Value TEXT)`,
 	)
 	jf.AddJob(&jf.Job{
-		Name:        TaskName,
-		Key:         TaskKey,
-		Description: "Scans your media library for new files and refreshes metadata.",
-		Category:    "Library",
-		Run:         runScanJob,
-		Trigger:     func() error { return RequestScan("", false) },
-		Cancel:      CancelScan,
+		Name:                TaskName,
+		Key:                 TaskKey,
+		Description:         "Scans your media library for new files and refreshes metadata.",
+		Category:            "Library",
+		Run:                 runScanJob,
+		DeferDuringPlayback: true,
+		Trigger:             func() error { return RequestScan("", false) },
+		Cancel:              CancelScan,
 	})
 	library.ScanLibraryHook = func(libraryID string, full bool) { _ = RequestScan(libraryID, full) }
 	library.RefreshItemHook = func(itemID string, opts library.RefreshOptions) { _ = RefreshItem(itemID, opts) }

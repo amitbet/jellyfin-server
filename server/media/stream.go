@@ -135,10 +135,12 @@ type transcodingInfo struct {
 // reportTranscoding is TranscodeManager.ReportTranscodingProgress's
 // session update (static values: the host does not report progress).
 var reportTranscoding = func(deviceID string, st *streamState, b *wasmserver.TranscodeBody) {
+	w, h := st.outputSize()
+	wasmserver.Log("info", "Playback encoder", b.Output, "video", b.VideoCodec, "audio", b.AudioCodec,
+		"width", deref(w), "height", deref(h), "video bitrate", b.VideoBitrate)
 	if deviceID == "" {
 		return
 	}
-	w, h := st.outputSize()
 	info := transcodingInfo{
 		AudioCodec: st.ActualOutputAudioCodec(), VideoCodec: st.ActualOutputVideoCodec(), Container: b.Container,
 		IsVideoDirect: isCopy(st.OutputVideoCodec), IsAudioDirect: isCopy(st.OutputAudioCodec),

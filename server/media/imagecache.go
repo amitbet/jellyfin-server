@@ -24,7 +24,7 @@ var ImageCacheMaxBytes int64 = 512 << 20
 const imageCacheTouchEvery = time.Hour
 
 func init() {
-	jf.AddJob(&jf.Job{Name: "Movie poster cache", Hidden: true, Run: warmMoviePosters})
+	jf.AddJob(&jf.Job{Name: "Movie poster cache", Hidden: true, DeferDuringPlayback: true, Run: warmMoviePosters})
 	jf.AddMigration("0501_media_imagecache", `CREATE TABLE IF NOT EXISTS _ImageCache (Key TEXT PRIMARY KEY, Size INTEGER NOT NULL, LastUsed INTEGER NOT NULL)`,
 		`CREATE INDEX IF NOT EXISTS IX_ImageCache_LastUsed ON _ImageCache (LastUsed)`)
 }

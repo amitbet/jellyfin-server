@@ -35,7 +35,7 @@ const (
 var nowFn = func() time.Time { return time.Now().UTC() }
 
 func init() {
-	jf.AddJob(&jf.Job{Name: JobName, Hidden: true, Run: run})
+	jf.AddJob(&jf.Job{Name: JobName, Hidden: true, DeferDuringPlayback: true, Run: run})
 	library.RemoteSearchHook = remoteSearch
 	library.ApplyRemoteSearchHook = applySearchResult
 }

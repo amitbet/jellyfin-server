@@ -227,6 +227,10 @@ func playbackStart(s *jf.Session, info *PlaybackProgressInfo, item *Item) error 
 			return err
 		}
 	}
+	switch model.PlayMethod(info.PlayMethod) {
+	case model.PlayDirectPlay, model.PlayDirectStream, model.PlayTranscode:
+		wasmserver.Log("info", "Playback started", info.PlayMethod)
+	}
 	publishPlayback("PlaybackStart", s)
 	return nil
 }

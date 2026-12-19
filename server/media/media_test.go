@@ -584,16 +584,10 @@ func TestItemImageRoutes(t *testing.T) {
 	}
 	_ = last
 	n := len(h.resizes)
-	// Cached: the same request does not resize again (the BlurHash resize aside).
+	// Placeholder generation belongs to the background worker.
 	mustOK(t)(getItemImage(c))
-	resizesForImage := 0
-	for _, rz := range h.resizes[n:] {
-		if rz["format"] != "png" {
-			resizesForImage++
-		}
-	}
-	if resizesForImage != 0 {
-		t.Fatalf("cache miss: %v", h.resizes[n:])
+	if n != 1 || len(h.resizes) != n {
+		t.Fatalf("unexpected foreground resizes: %v", h.resizes)
 	}
 	// Default options: the original file.
 	r = mustOK(t)(getItemImage(ctx("GET", "/", map[string]string{"itemId": movieID, "imageType": "Primary"})))

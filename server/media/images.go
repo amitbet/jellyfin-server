@@ -549,9 +549,8 @@ func serveItemImage(c *jf.Ctx, it *library.Item) (*wasmserver.Response, error) {
 	if img == nil {
 		return nil, jf.NotFound(it.Name + " does not have an image of type " + string(t))
 	}
-	if img.BlurHash == "" && !isRemote(img.Path) {
-		defer func() { _ = BlurHash(it, *img) }()
-	}
+	// The background worker fills missing BlurHashes. Computing one here
+	// would hold up the next video segment on the serialized request worker.
 	// Keep full-size art for detail views and downloads. Grid requests
 	// share a smaller source, including posters saved by older releases.
 	if it.Kind == model.KindMovie && t == model.ImagePrimary && strings.HasPrefix(img.Path, originalArtwork) {
