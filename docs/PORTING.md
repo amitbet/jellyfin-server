@@ -12,7 +12,7 @@ a DynApp hosted Wasm server (`GOOS=wasip1 GOARCH=wasm -buildmode=c-shared`).
   sha256 `6a4bb701015b369fb7ded997ee67ffd918858d61e4165c3721d90c697a71d650`).
 - Runtime contract: `docs/hosted-servers.md` §4b (Wasm ABI) and §4c (public
   HTTP, media folders, host-streamed bodies, WebSockets, media/image tools).
-  Go SDK: `../dynapp-agent-media/wasmserver` (branch `hosted-media-runtime`),
+  Go SDK: `github.com/amitbet/dynapp-agent/wasmserver` (agent 0.1.138+),
   `wasmserver.FS`, `wasmserver.Media`, `wasmserver.Image`, `wasmserver.WS`,
   and `Response.File/Blob/Asset/Transcode`.
 

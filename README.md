@@ -109,9 +109,9 @@ re-enabled users.
 
 ## Build and test
 
-Requirements: Go 1.24+, Node 22+, `tar`, and the dynapp-agent `wasmserver`
-SDK at the path in `server/go.mod`'s `replace` (the `hosted-media-runtime`
-branch until it is released).
+Requirements: Go 1.24+, Node 22+ and `tar`. The `wasmserver` SDK comes
+from `github.com/amitbet/dynapp-agent/wasmserver` (agent 0.1.138+). To work
+against a local agent checkout, add a `replace` to `server/go.mod`.
 
 ```sh
 npm run build          # content/server.wasm, web.zip, icon, notices

@@ -3,7 +3,7 @@ module github.com/amitbet/jellyfin-server/server
 go 1.24.0
 
 require (
-	github.com/amitbet/dynapp-agent/wasmserver v0.0.0
+	github.com/amitbet/dynapp-agent/wasmserver v0.0.0-20261219074911-ae071964e9fb
 	github.com/gorilla/websocket v1.5.3
 	golang.org/x/image v0.36.0
 	golang.org/x/text v0.34.0
@@ -21,7 +21,3 @@ require (
 	modernc.org/mathutil v1.7.1 // indirect
 	modernc.org/memory v1.12.1 // indirect
 )
-
-// Until the hosted-media-runtime branch of dynapp-agent is released, build
-// against the sibling worktree. build.mjs checks this path exists.
-replace github.com/amitbet/dynapp-agent/wasmserver => /Users/amitbet/workspace/dynapp-agent-media/wasmserver
