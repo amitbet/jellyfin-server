@@ -4,9 +4,8 @@
 // fields), Jellyfin.Api/Helpers/HlsCodecStringHelpers.cs and
 // src/Jellyfin.MediaEncoding.Hls/Playlist/DynamicHlsPlaylistGenerator.cs.
 //
-// Segments are served by the host: Response.Transcode with output "hls",
-// fixed-length segments (segment N starts at N x segmentSeconds), the init
-// segment of fMP4 is index -1.
+// The host serves indexed source fragments or fixed-length encoder output.
+// The initialization segment of fMP4 is index -1.
 package media
 
 import (
@@ -133,7 +132,7 @@ func buildMasterPlaylist(c *jf.Ctx, st *streamState) string {
 	var b strings.Builder
 	b.WriteString("#EXTM3U\n")
 	q := queryOf(c)
-	if !strings.EqualFold(st.OutputAudioCodec, q.get("AudioCodec")) {
+	if len(st.remuxDurations) == 0 && !strings.EqualFold(st.OutputAudioCodec, q.get("AudioCodec")) {
 		q.set("AudioCodec", st.OutputAudioCodec)
 	}
 	qs := q.String()
@@ -628,6 +627,27 @@ func hlsSegmentLengthMs(st *streamState) int {
 	return ms
 }
 
+// Older agents and unsupported tracks use the fixed-boundary encoder.
+func (st *streamState) nativeHLSPlan() []float64 {
+	r := st.Req
+	if st.InputProtocol != model.ProtocolFile || !strings.EqualFold(r.SegmentContainer, "mp4") ||
+		!r.EnableAutoStreamCopy || !r.AllowAudioStreamCopy || !r.AllowVideoStreamCopy ||
+		!isCopy(st.OutputAudioCodec) || st.AudioStream == nil || st.AudioStream.IsExternal ||
+		st.VideoStream.Index != 0 || st.AudioStream.Index != 1 ||
+		!strings.EqualFold(st.VideoStream.Codec, "h264") || !strings.EqualFold(st.AudioStream.Codec, "aac") ||
+		!st.canStreamCopyVideo(st.VideoStream) || (st.SubtitleStream != nil && st.SubtitleDeliveryMethod == model.SubtitleEncode) {
+		return nil
+	}
+	seconds := float64(st.segmentLength())
+	spec := wasmserver.TranscodeBody{Path: st.MediaPath, JobID: "plan", Output: "hls-remux", Container: "mp4", SegmentFormat: "mp4", SegmentSeconds: seconds,
+		VideoStream: &st.VideoStream.Index, AudioStream: &st.AudioStream.Index, VideoCodec: "copy", AudioCodec: "copy"}
+	var durations []float64
+	if err := wasmserver.Call("media.remuxPlan", spec, &durations); err != nil {
+		return nil
+	}
+	return durations
+}
+
 // variantPlaylist is DynamicHlsController.GetVariantPlaylistInternal.
 func variantPlaylist(c *jf.Ctx, isVideo bool) (*wasmserver.Response, error) {
 	r, err := parseStreamRequest(c, isVideo, "")
@@ -637,6 +657,9 @@ func variantPlaylist(c *jf.Ctx, isVideo bool) (*wasmserver.Response, error) {
 	st, err := buildStreamState(c, r, true)
 	if err != nil {
 		return nil, err
+	}
+	if len(st.remuxDurations) > 0 {
+		return m3u8Response(segmentPlaylist(st.remuxDurations, "mp4", "hls1/native/", queryOf(c).String())), nil
 	}
 	pl, err := CreateMainPlaylist(hlsSegmentLengthMs(st), deref64(st.RunTimeTicks), st.Req.SegmentContainer, "hls1/main/", queryOf(c).String())
 	if err != nil {
@@ -702,15 +725,16 @@ func segmentExtension(container string) string {
 	return ".ts"
 }
 
-// CreateMainPlaylist is DynamicHlsPlaylistGenerator.CreateMainPlaylist with
-// equal-length segments (keyframe extraction is not available: the host
-// forces keyframes on every segment boundary).
+// CreateMainPlaylist is the fixed-duration path for encoded HLS.
 func CreateMainPlaylist(segmentLengthMs int, runtimeTicks int64, segmentContainer, prefix, query string) (string, error) {
 	segs, err := ComputeEqualLengthSegments(segmentLengthMs, runtimeTicks)
 	if err != nil {
 		return "", err
 	}
-	segs = mergeShortTail(segs)
+	return segmentPlaylist(mergeShortTail(segs), segmentContainer, prefix, query), nil
+}
+
+func segmentPlaylist(segs []float64, segmentContainer, prefix, query string) string {
 	ext := segmentExtension(segmentContainer)
 	fmp4 := strings.EqualFold(ext, ".mp4")
 	// The segment parameters follow the request's query, or start one.
@@ -723,12 +747,9 @@ func CreateMainPlaylist(segmentLengthMs int, runtimeTicks int64, segmentContaine
 	if fmp4 {
 		version = "7"
 	}
-	maxLen := float64(segmentLengthMs)
-	if len(segs) > 0 {
-		maxLen = 0
-		for _, s := range segs {
-			maxLen = math.Max(maxLen, s)
-		}
+	maxLen := 0.0
+	for _, duration := range segs {
+		maxLen = math.Max(maxLen, duration)
 	}
 	var b strings.Builder
 	b.WriteString("#EXTM3U\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-VERSION:" + version + "\n")
@@ -745,7 +766,7 @@ func CreateMainPlaylist(segmentLengthMs int, runtimeTicks int64, segmentContaine
 		current += ticks
 	}
 	b.WriteString("#EXT-X-ENDLIST\n")
-	return b.String(), nil
+	return b.String()
 }
 
 // hlsSegment is DynamicHlsController.GetHlsVideoSegment / GetHlsAudioSegment.
@@ -774,6 +795,13 @@ func hlsSegment(c *jf.Ctx, isVideo bool) (*wasmserver.Response, error) {
 	if st.InputProtocol != model.ProtocolFile {
 		return nil, jf.BadRequest("Only local files can be transcoded")
 	}
+	// Never serve an encoded segment against a native playlist or vice versa.
+	if (c.Param("playlistId") == "native") != (len(st.remuxDurations) > 0) {
+		return nil, jf.NotFound("Playback plan changed")
+	}
+	if len(st.remuxDurations) > 0 && (segmentID < -1 || segmentID >= len(st.remuxDurations) || !strings.EqualFold(container, "mp4")) {
+		return nil, jf.NotFound("Segment not found")
+	}
 	body := st.transcodeBody("", "hls")
 	body.SegmentSeconds = float64(hlsSegmentLengthMs(st)) / 1000
 	body.SegmentIndex = segmentID
@@ -784,6 +812,12 @@ func hlsSegment(c *jf.Ctx, isVideo bool) (*wasmserver.Response, error) {
 	}
 	if recentlyStopped(r.PlaySessionID) {
 		return nil, jf.NotFound("Playback stopped")
+	}
+	if body.Output == "hls-remux" {
+		// The host streams the requested fragment directly. There is no encoder
+		// job to register or stop when the client disconnects.
+		body.JobID = "remux"
+		return &wasmserver.Response{Status: http.StatusOK, Transcode: body, Headers: map[string]string{"Content-Type": "video/mp4"}}, nil
 	}
 	session := r.PlaySessionID
 	if session == "" {

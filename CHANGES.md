@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.5
+
+- Stream compatible H.264/AAC files as fragmented MP4 directly through the Go agent. Playlists follow source keyframes, including irregular intervals and the final segment. Older agents and files that need conversion use FFmpeg.
+
 ## 0.1.4
 
 - Stop playback encoders when Jellyfin Web omits the play session ID, using the device and item to match the stream. Ignore late segment requests for stopped sessions and log encoder cleanup.

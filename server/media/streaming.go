@@ -298,6 +298,7 @@ func parseParams(r *streamRequest) {
 
 // streamState is StreamState / EncodingJobInfo.
 type streamState struct {
+	remuxDurations          []float64
 	Req                     *streamRequest
 	User                    *jf.User
 	UserAgent               string
@@ -777,10 +778,11 @@ func buildStreamState(c *jf.Ctx, r *streamRequest, isHls bool) (*streamState, er
 		st.OutputVideoBitrate = &vb
 		st.tryStreamCopy()
 		if isHls && isCopy(st.OutputVideoCodec) && st.VideoStream != nil {
-			// The host cuts HLS segments at N x segmentSeconds; a stream
-			// copy can only cut at source keyframes, and no keyframe data
-			// is available for a keyframe-based playlist, so HLS video is
-			// re-encoded (the coordinator's runtime contract).
+			st.remuxDurations = st.nativeHLSPlan()
+			if len(st.remuxDurations) > 0 {
+				return st, nil
+			}
+			// Without a source index, force keyframes at the advertised boundaries.
 			st.OutputVideoCodec = hlsVideoEncoder(st.SupportedVideoCodecs)
 			if deref(st.OutputVideoBitrate) == 0 && st.VideoStream.BitRate != nil {
 				v := ScaleBitrate(*st.VideoStream.BitRate, st.VideoStream.Codec, st.OutputVideoCodec)
@@ -1330,6 +1332,9 @@ func (st *streamState) transcodeBody(jobID, output string) *wasmserver.Transcode
 	r := st.Req
 	b := &wasmserver.TranscodeBody{JobID: jobID, Path: st.MediaPath, Output: output}
 	if output == "hls" {
+		if len(st.remuxDurations) > 0 {
+			b.Output = "hls-remux"
+		}
 		b.Container = "ts"
 		if strings.EqualFold(r.SegmentContainer, "mp4") {
 			b.Container = "mp4"
@@ -1342,10 +1347,8 @@ func (st *streamState) transcodeBody(jobID, output string) *wasmserver.Transcode
 	}
 	if r.IsVideo && st.VideoStream != nil {
 		b.VideoCodec = hostVideoCodec(st.OutputVideoCodec)
-		if output == "hls" && b.VideoCodec == "copy" {
-			// HLS segments are cut at fixed times, which a stream copy
-			// cannot honour (it cuts at source keyframes). buildStreamState
-			// already re-encodes HLS video; this keeps it that way.
+		if output == "hls" && b.VideoCodec == "copy" && len(st.remuxDurations) == 0 {
+			// Without a native index the playlist needs forced keyframes.
 			b.VideoCodec = hostVideoCodec(hlsVideoEncoder(st.SupportedVideoCodecs))
 		}
 		idx := st.VideoStream.Index

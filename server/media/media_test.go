@@ -858,3 +858,42 @@ func TestPlaybackExitStopsOnlyMatchingEncoders(t *testing.T) {
 		t.Fatal("late stop killed the next session")
 	}
 }
+
+func TestNativeHLSPlaylistAndSeek(t *testing.T) {
+	host := newFakeHost(t)
+	library := newFakeLibrary(t)
+	tracks := h264aacStreams()
+	tracks[2].Index = 1
+	library.addMovie("/media/test.mp4", []model.MediaStream{tracks[0], tracks[2]})
+	wasmserver.TestHost = func(op string, args []byte) []byte {
+		if op == "media.remuxPlan" {
+			var spec wasmserver.TranscodeBody
+			if err := json.Unmarshal(args, &spec); err != nil || spec.SegmentSeconds != 6 || spec.Output != "hls-remux" {
+				t.Fatalf("plan %s", args)
+			}
+			return ok([]float64{250.0 / 30, 250.0 / 30, 250.0 / 30, 5})
+		}
+		return host.handle(op, args)
+	}
+	q := "?MediaSourceId=" + movieID + "&VideoCodec=h264&AudioCodec=aac&AudioStreamIndex=1&PlaySessionId=native1&SegmentContainer=mp4"
+	playlist := func(query string) string {
+		r := mustOK(t)(variantPlaylist(ctx("GET", "/Videos/"+movieID+"/main.m3u8"+query, map[string]string{"itemId": movieID}), true))
+		return *r.Body
+	}
+	pl := playlist(q)
+	if strings.Count(pl, "#EXTINF:") != 4 || !strings.Contains(pl, "#EXT-X-TARGETDURATION:9") || !strings.Contains(pl, "hls1/native/3.mp4") || !strings.Contains(pl, "#EXTINF:5.000000") {
+		t.Fatal(pl[:min(600, len(pl))])
+	}
+	r := mustOK(t)(hlsSegment(ctx("GET", "/Videos/"+movieID+"/hls1/native/3.mp4"+q, map[string]string{"itemId": movieID, "playlistId": "native", "segment": "3.mp4"}), true))
+	b := r.Transcode
+	if b == nil || b.Output != "hls-remux" || b.SegmentIndex != 3 || b.SegmentSeconds != 6 || b.VideoCodec != "copy" || b.AudioCodec != "copy" {
+		t.Fatalf("%+v", b)
+	}
+	if strings.Contains(playlist(q+"&MaxWidth=640"), "hls1/native/") {
+		t.Fatal("scaling requires an encoder")
+	}
+	wasmserver.TestHost = host.handle
+	if strings.Contains(playlist(q), "hls1/native/") {
+		t.Fatal("older host needs encoder fallback")
+	}
+}
