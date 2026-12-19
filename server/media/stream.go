@@ -95,6 +95,9 @@ func progressiveTranscode(c *jf.Ctx, st *streamState) (*wasmserver.Response, err
 	if st.InputProtocol != model.ProtocolFile {
 		return nil, jf.BadRequest("Only local files can be transcoded")
 	}
+	if recentlyStopped(st.Req.PlaySessionID) {
+		return nil, jf.NotFound("Playback stopped")
+	}
 	body := st.transcodeBody("", "progressive")
 	jobID := st.Req.PlaySessionID
 	if jobID == "" {

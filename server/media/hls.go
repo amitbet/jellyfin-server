@@ -782,6 +782,9 @@ func hlsSegment(c *jf.Ctx, isVideo bool) (*wasmserver.Response, error) {
 		body.SegmentFormat = "mp4"
 		body.Container = "mp4"
 	}
+	if recentlyStopped(r.PlaySessionID) {
+		return nil, jf.NotFound("Playback stopped")
+	}
 	session := r.PlaySessionID
 	if session == "" {
 		session = jf.MD5ID(st.MediaPath + "-" + st.UserAgent + "-" + r.DeviceID)

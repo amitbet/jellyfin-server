@@ -16,10 +16,12 @@ import (
 	"github.com/amitbet/jellyfin-server/server/model"
 )
 
-// PlaybackStoppedHook is called with the PlaySessionId when a client
-// reports playback stopped (TranscodeManager.KillTranscodingJobs). The
-// media package sets it to media.OnPlaybackStopped.
-var PlaybackStoppedHook = func(deviceID, playSessionID string) {}
+// PlaybackStoppedHook passes the device and item for clients that omit
+// the play session ID in their stop report.
+var PlaybackStoppedHook = func(deviceID, playSessionID, itemID string) {}
+
+// PlaybackStartedHook allows an explicit replay to reuse a session ID.
+var PlaybackStartedHook = func(playSessionID string) {}
 
 // PlaybackPingHook is TranscodeManager.PingTranscodingJob (media sets it).
 var PlaybackPingHook = func(playSessionID string) {}
@@ -205,6 +207,7 @@ func bindPlayback(c *jf.Ctx) (*PlaybackProgressInfo, *jf.Session, *Item, error) 
 }
 
 func playbackStart(s *jf.Session, info *PlaybackProgressInfo, item *Item) error {
+	PlaybackStartedHook(info.PlaySessionId)
 	updateNowPlaying(s, info, item, true)
 	if info.PlayMethod != "Transcode" && s.DeviceID != "" {
 		jf.ClearTranscodingInfo(s.DeviceID)
@@ -280,6 +283,7 @@ func updatePlaybackSettings(u *jf.User, info *PlaybackProgressInfo, d *UserItemD
 }
 
 func playbackStopped(s *jf.Session, info *PlaybackProgressInfo, item *Item) error {
+	PlaybackStoppedHook(s.DeviceID, strings.TrimSpace(info.PlaySessionId), info.ItemId)
 	if info.PositionTicks != nil && *info.PositionTicks < 0 {
 		return jf.BadRequest("The PlaybackStopInfo's PositionTicks was negative.")
 	}
@@ -345,13 +349,6 @@ func reportPlaybackStopped(c *jf.Ctx) (*wasmserver.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	if strings.TrimSpace(info.PlaySessionId) != "" {
-		dev := ""
-		if c.Auth != nil {
-			dev = c.Auth.DeviceID
-		}
-		PlaybackStoppedHook(dev, info.PlaySessionId)
-	}
 	if err := playbackStopped(s, info, item); err != nil {
 		return nil, err
 	}
@@ -412,13 +409,6 @@ func legacyPlaybackStopped(c *jf.Ctx) (*wasmserver.Response, error) {
 	info, s, item, err := legacyInfo(c)
 	if err != nil {
 		return nil, err
-	}
-	if info.PlaySessionId != "" {
-		dev := ""
-		if c.Auth != nil {
-			dev = c.Auth.DeviceID
-		}
-		PlaybackStoppedHook(dev, info.PlaySessionId)
 	}
 	if err := playbackStopped(s, info, item); err != nil {
 		return nil, err

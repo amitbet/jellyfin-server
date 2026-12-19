@@ -29,13 +29,8 @@ func init() {
 	jf.Route("DELETE", "/Videos/ActiveEncodings", jf.Authenticated, stopEncodingProcess)
 	jf.Route("GET", "/Audio/{itemId}/hls/{segmentId}/{file}", jf.Anonymous, hlsAudioSegmentLegacy)
 	jf.Route("GET", "/Videos/{itemId}/hls/{playlistId}/{file}", jf.Anonymous, hlsVideoLegacy)
-	library.PlaybackStoppedHook = func(deviceID, playSessionID string) {
-		if playSessionID != "" {
-			OnPlaybackStopped(playSessionID)
-			return
-		}
-		StopDeviceTranscodes(deviceID)
-	}
+	library.PlaybackStoppedHook = stopPlayback
+	library.PlaybackStartedHook = func(id string) { delete(stoppedSessions, strings.ToLower(strings.TrimSpace(id))) }
 	library.PlaybackPingHook = func(playSessionID string) {
 		if j := jobFor(playSessionID); j != nil {
 			j.lastUsed = time.Now()
@@ -93,7 +88,11 @@ func jobFor(playSessionID string) *transcodeJob {
 func killJobs(match func(*transcodeJob) bool) {
 	for id, j := range jobs {
 		if match(j) {
-			_ = stopHostJob(id)
+			if err := stopHostJob(id); err != nil {
+				wasmserver.Log("warn", "Could not stop playback encoder", j.kind, err.Error())
+				continue
+			}
+			wasmserver.Log("info", "Stopped playback encoder", j.kind)
 			delete(jobs, id)
 			if j.deviceID != "" {
 				_ = jf.ClearTranscodingInfo(j.deviceID)
@@ -102,13 +101,45 @@ func killJobs(match func(*transcodeJob) bool) {
 	}
 }
 
-// OnPlaybackStopped stops the transcodes of a play session
-// (SessionManager.OnPlaybackStopped → TranscodeManager.KillTranscodingJobs).
-func OnPlaybackStopped(playSessionID string) {
-	if playSessionID == "" {
+// A late segment after a final stop must not start FFmpeg again. Keep
+// this bounded and separate from ActiveEncodings (also used for seeks).
+var stoppedSessions = map[string]time.Time{}
+
+func recentlyStopped(id string) bool {
+	return id != "" && time.Now().Before(stoppedSessions[strings.ToLower(id)])
+}
+
+func rememberStop(id string) {
+	if id == "" {
 		return
 	}
-	killJobs(func(j *transcodeJob) bool { return j.playSessionID == playSessionID })
+	now := time.Now()
+	for k, until := range stoppedSessions {
+		if !now.Before(until) || len(stoppedSessions) >= 256 {
+			delete(stoppedSessions, k)
+		}
+	}
+	stoppedSessions[strings.ToLower(id)] = now.Add(time.Minute)
+}
+
+func stopPlayback(deviceID, session, itemID string) {
+	rememberStop(session)
+	killJobs(func(j *transcodeJob) bool {
+		if session != "" && j.playSessionID != "" {
+			return strings.EqualFold(j.playSessionID, session)
+		}
+		// Some clients omit the session on the stream or stop report.
+		if deviceID == "" || !strings.EqualFold(deviceID, j.deviceID) || (itemID != "" && itemID != j.itemID) {
+			return false
+		}
+		rememberStop(j.playSessionID)
+		return true
+	})
+}
+
+// OnPlaybackStopped stops all variants of the play session.
+func OnPlaybackStopped(playSessionID string) {
+	stopPlayback("", playSessionID, "")
 }
 
 // StopDeviceTranscodes stops every transcode of a device.
@@ -122,18 +153,19 @@ func StopDeviceTranscodes(deviceID string) {
 // stopEncodingProcess is HlsSegmentController.StopEncodingProcess.
 func stopEncodingProcess(c *jf.Ctx) (*wasmserver.Response, error) {
 	deviceID := c.Query("deviceId")
-	playSessionID := c.Query("playSessionId")
 	if deviceID == "" {
-		return nil, jf.BadRequest("deviceId is required")
+		deviceID = deviceIDOf(c)
 	}
-	if playSessionID == "" {
-		return nil, jf.BadRequest("playSessionId is required")
+	playSessionID := c.Query("playSessionId")
+	if playSessionID == "" && (deviceID == "" || !strings.EqualFold(deviceID, deviceIDOf(c))) {
+		return nil, jf.BadRequest("playSessionId is required for another device")
 	}
 	killJobs(func(j *transcodeJob) bool {
-		return strings.EqualFold(j.deviceID, deviceID) && (j.playSessionID == "" || j.playSessionID == playSessionID)
+		if playSessionID != "" && j.playSessionID != "" {
+			return strings.EqualFold(j.playSessionID, playSessionID) && (deviceID == "" || j.deviceID == "" || strings.EqualFold(j.deviceID, deviceID))
+		}
+		return deviceID != "" && strings.EqualFold(deviceID, j.deviceID)
 	})
-	// A job registered under the play session id alone (no device) too.
-	_ = stopHostJob(playSessionID)
 	return jf.NoContent()
 }
 

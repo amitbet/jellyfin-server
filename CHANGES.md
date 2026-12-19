@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.4
+
+- Stop playback encoders when Jellyfin Web omits the play session ID, using the device and item to match the stream. Ignore late segment requests for stopped sessions and log encoder cleanup.
+
 ## 0.1.3
 
 - Prepare 400×600 Jellyfin Web movie posters in the background, including local artwork, to reduce delays while browsing and playing videos.

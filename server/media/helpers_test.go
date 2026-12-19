@@ -174,6 +174,7 @@ func newFakeLibrary(t *testing.T) *fakeLibrary {
 	oldStore := storeBlurHash
 	storeBlurHash = func(string, string, string, int, int) {}
 	jobs = map[string]*transcodeJob{}
+	clear(stoppedSessions)
 	t.Cleanup(func() {
 		getItem, getStreams, getAttachments, findByPath, getUser, userStreamSelection, hasSegments, saveStreams, saveItemImages = oldItem, oldStreams, oldAtt, oldPath, oldUser, oldSel, oldSeg, oldSave, oldSaveImg
 		reportTranscoding = oldReport

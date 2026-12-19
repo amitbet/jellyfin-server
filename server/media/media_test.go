@@ -821,3 +821,40 @@ func TestWarmMoviePosters(t *testing.T) {
 		t.Fatalf("expected one background download, got %d", downloads)
 	}
 }
+
+func TestPlaybackExitStopsOnlyMatchingEncoders(t *testing.T) {
+	h := newFakeHost(t)
+	l := newFakeLibrary(t)
+	l.addMovie("/media/movie.mkv", h264aacStreams())
+	for _, j := range []*transcodeJob{
+		{id: "ps1_a", playSessionID: "ps1", deviceID: "dev1", itemID: movieID},
+		{id: "ps1_b", playSessionID: "ps1", deviceID: "dev1", itemID: movieID},
+		{id: "other", playSessionID: "ps2", deviceID: "dev2", itemID: movieID},
+		{id: "next", playSessionID: "ps3", deviceID: "dev1", itemID: "different"},
+	} {
+		registerJob(j)
+	}
+	library.PlaybackStoppedHook("dev1", "", movieID)
+	if len(h.stopped) != 2 || jobs["other"] == nil || jobs["next"] == nil {
+		t.Fatalf("stopped %v", h.stopped)
+	}
+	request := func() (*wasmserver.Response, error) {
+		return hlsSegment(ctx("GET", "/?MediaSourceId="+movieID+"&VideoCodec=h264&AudioCodec=aac&PlaySessionId=ps1&DeviceId=dev1", map[string]string{"itemId": movieID, "playlistId": "main", "segment": "2.ts"}), true)
+	}
+	if r, err := request(); err == nil || r != nil {
+		t.Fatal("late segment restarted encoder")
+	}
+	library.PlaybackStartedHook("ps1")
+	r := mustOK(t)(request())
+	if r.Transcode == nil {
+		t.Fatal("explicit replay did not start")
+	}
+	mustOK(t)(stopEncodingProcess(ctx("DELETE", "/Videos/ActiveEncodings?playSessionId=ps1", nil)))
+	if jobs[r.Transcode.JobID] != nil || recentlyStopped("ps1") {
+		t.Fatal("seek failed to retire only the old encoding")
+	}
+	library.PlaybackStoppedHook("dev1", "ps1", movieID)
+	if jobs["next"] == nil {
+		t.Fatal("late stop killed the next session")
+	}
+}
