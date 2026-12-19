@@ -655,7 +655,21 @@ func UpdateUserPolicy(u *User, p UserPolicy) error {
 		p.BlockUnratedItems = []string{}
 	}
 	u.Policy = p
-	return SaveUser(u)
+	if err := SaveUser(u); err != nil {
+		return err
+	}
+	devices, err := DevicesWhere("", u.ID)
+	if err != nil {
+		return err
+	}
+	for i := range devices {
+		if !CanAccessDevice(u, devices[i].DeviceID) {
+			if err := Logout(&devices[i]); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // UpdateUserConfiguration is UserManager.UpdateConfigurationAsync.

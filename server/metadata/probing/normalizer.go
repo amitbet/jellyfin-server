@@ -376,6 +376,14 @@ func GetMediaInfo(data *Result, videoType string, isAudio bool, path string) *Me
 		info.ProductionYear = intp(info.PremiereDate.Year())
 	}
 
+	if data.Chapters != nil {
+		info.Chapters = make([]model.ChapterInfo, 0, len(data.Chapters))
+		for _, c := range data.Chapters {
+			info.Chapters = append(info.Chapters, chapterInfo(c))
+		}
+	} else {
+		info.Chapters = []model.ChapterInfo{}
+	}
 	if isAudio {
 		setAudioRuntimeTicks(data, info)
 		setAudioInfoFromTags(info, tags)
@@ -402,14 +410,6 @@ func GetMediaInfo(data *Result, videoType string, isAudio bool, path string) *Me
 		}
 	}
 	fetchWtvInfo(info, data)
-	if data.Chapters != nil {
-		info.Chapters = make([]model.ChapterInfo, 0, len(data.Chapters))
-		for _, c := range data.Chapters {
-			info.Chapters = append(info.Chapters, chapterInfo(c))
-		}
-	} else {
-		info.Chapters = []model.ChapterInfo{}
-	}
 	if sm, ok := tags.Get("stereo_mode"); ok && strings.EqualFold(sm, "left_right") {
 		info.Video3DFormat = "FullSideBySide"
 	}

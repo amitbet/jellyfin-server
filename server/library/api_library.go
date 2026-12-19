@@ -29,6 +29,7 @@ var MetadataPlugins = func(itemType string) (fetchers, imageFetchers []string, i
 }
 
 func init() {
+	route("GET", "/Items/{itemId}/Collections", jf.Authenticated, getItemCollections)
 	route("GET", "/Items/{itemId}/File", jf.Authenticated, getFile)
 	route("GET", "/Items/{itemId}/CriticReviews", jf.Authenticated, func(c *jf.Ctx) (*wasmserver.Response, error) { return resultOf(nil, 0, nil) })
 	route("GET", "/Items/{itemId}/ThemeSongs", jf.Authenticated, func(c *jf.Ctx) (*wasmserver.Response, error) { return themeMedia(c, "ThemeSong") })
@@ -420,31 +421,44 @@ func getItemCounts(c *jf.Ctx) (*wasmserver.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	fav := c.QueryBool("isFavorite")
-	count := func(kind string) (int, error) {
-		q := NewUserQuery(u)
-		q.IncludeItemTypes = []string{kind}
-		q.Limit = model.Ptr(0)
-		q.Recursive = true
-		q.IsVirtualItem = model.Ptr(false)
-		q.IsFavorite = fav
-		_, n, err := QueryItems(q)
-		return n, err
-	}
-	var res model.ItemCounts
-	for _, x := range []struct {
-		kind string
-		dst  *int
-	}{{model.KindMusicAlbum, &res.AlbumCount}, {model.KindEpisode, &res.EpisodeCount}, {model.KindMovie, &res.MovieCount},
-		{model.KindSeries, &res.SeriesCount}, {model.KindAudio, &res.SongCount}, {model.KindMusicVideo, &res.MusicVideoCount},
-		{model.KindBoxSet, &res.BoxSetCount}, {model.KindBook, &res.BookCount}} {
-		n, err := count(x.kind)
-		if err != nil {
-			return nil, err
-		}
-		*x.dst = n
+	q := NewUserQuery(u)
+	q.IncludeItemTypes = []string{model.KindMusicAlbum, model.KindEpisode, model.KindMovie, model.KindSeries, model.KindAudio, model.KindMusicVideo, model.KindBoxSet, model.KindBook}
+	q.Recursive = true
+	q.IsVirtualItem = model.Ptr(false)
+	q.IsFavorite = c.QueryBool("isFavorite")
+	res, err := GetItemCounts(q)
+	if err != nil {
+		return nil, err
 	}
 	return jf.JSON(res)
+}
+
+// GetItemCollections returns manual box set memberships visible to this user.
+func getItemCollections(c *jf.Ctx) (*wasmserver.Response, error) {
+	u, err := userFor(c)
+	if err != nil {
+		return nil, err
+	}
+	if u == nil {
+		return nil, jf.Unauthorized("User context missing")
+	}
+	id, err := routeID(c, "itemId")
+	if err != nil {
+		return nil, err
+	}
+	if _, err = itemForUser(id, u); err != nil {
+		return nil, err
+	}
+	sets, err := loadItems(`WHERE Type = ? AND Id IN (
+ SELECT ParentId FROM LinkedChildren WHERE ItemId=? AND LinkType='Manual')
+ ORDER BY SortName COLLATE NOCASE, Name COLLATE NOCASE, Id`, TypeName(model.KindBoxSet), id)
+	if err != nil {
+		return nil, err
+	}
+	vis := NewVisibility(u)
+	sets = slices.DeleteFunc(sets, func(it *Item) bool { return !vis.Visible(it) })
+	q := &model.InternalItemsQuery{StartIndex: qInt(c, "startIndex"), Limit: qInt(c, "limit")}
+	return dtoResult(pageSlice(sets, q), len(sets), q.StartIndex, dtoOptions(c), u)
 }
 
 func getAncestors(c *jf.Ctx) (*wasmserver.Response, error) {
@@ -545,6 +559,15 @@ func getSimilarItems(c *jf.Ctx) (*wasmserver.Response, error) {
 		return resultOf(nil, 0, nil)
 	}
 	opts := dtoOptions(c)
+	if it.Kind == model.KindMusicArtist {
+		items, used, err := similarArtists(it, u, c.QueryInt("limit", 0))
+		if err != nil {
+			return nil, err
+		}
+		if used {
+			return dtoResult(items, len(items), nil, opts, u)
+		}
+	}
 	isMovie := it.Kind == model.KindMovie || it.IsMovie || it.Kind == model.KindTrailer
 	isSeries := it.Kind == model.KindSeries || it.IsSeries
 	var include []string
@@ -616,7 +639,7 @@ func getLibraryOptionsInfo(c *jf.Ctx) (*wasmserver.Response, error) {
 	}
 	for _, t := range types {
 		fetchers, imageFetchers, imageTypes := MetadataPlugins(t)
-		opt := model.LibraryTypeOptionsDto{Type: t, MetadataFetchers: []model.LibraryOptionInfoDto{}, ImageFetchers: []model.LibraryOptionInfoDto{},
+		opt := model.LibraryTypeOptionsDto{Type: t, SimilarItemProviders: similarityOptions(t), MetadataFetchers: []model.LibraryOptionInfoDto{}, ImageFetchers: []model.LibraryOptionInfoDto{},
 			SupportedImageTypes: append([]string{}, imageTypes...), DefaultImageOptions: defaultImageOptions(t)}
 		for _, f := range fetchers {
 			def := true

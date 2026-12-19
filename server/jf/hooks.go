@@ -9,14 +9,22 @@ import (
 // Migration is one schema step; applied once, in registration order
 // sorted by Name (use "NNNN_pkg_desc").
 type Migration struct {
-	Name string
-	SQL  []string
+	Name  string
+	SQL   []string
+	Apply func() error
 }
 
 var migrations []Migration
 
 // AddMigration registers schema SQL. Call from init().
-func AddMigration(name string, sql ...string) { migrations = append(migrations, Migration{name, sql}) }
+func AddMigration(name string, sql ...string) {
+	migrations = append(migrations, Migration{Name: name, SQL: sql})
+}
+
+// AddDataMigration registers a replayable step that needs Go code to transform rows.
+func AddDataMigration(name string, apply func() error) {
+	migrations = append(migrations, Migration{Name: name, Apply: apply})
+}
 
 var startHooks []func() error
 
@@ -36,6 +44,11 @@ func OnStart(_ *wasmserver.HookContext) error {
 		}
 		if len(rows) > 0 {
 			continue
+		}
+		if m.Apply != nil {
+			if err := m.Apply(); err != nil {
+				return err
+			}
 		}
 		for _, stmt := range m.SQL {
 			if _, err := wasmserver.DB.Exec(stmt); err != nil {

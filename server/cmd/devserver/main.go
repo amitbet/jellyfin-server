@@ -2,7 +2,7 @@
 // emulated DynApp agent (see devhost): real SQLite, read-only media roots,
 // ffprobe/ffmpeg, image resizing, WebSockets and the jellyfin-web UI.
 //
-//	go run ./cmd/devserver -media ~/Movies -web /tmp/dynapp-jellyfin-portable-10.11.11/jellyfin/jellyfin-web
+//	go run ./cmd/devserver -media ~/Movies -web /tmp/dynapp-jellyfin-portable-12.4/jellyfin/jellyfin-web
 package main
 
 import (

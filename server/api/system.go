@@ -212,6 +212,9 @@ func init() {
 		return jf.JSON(o)
 	})
 	jf.Route("GET", "/System/Configuration/{key}", jf.Authenticated, func(c *jf.Ctx) (*wasmserver.Response, error) {
+		if strings.EqualFold(c.Param("key"), "livetv") && !c.Auth.IsAdmin {
+			return nil, jf.Forbidden("Live TV configuration requires administrator access")
+		}
 		raw, err := jf.NamedConfigJSON(c.Param("key"))
 		if err != nil {
 			return nil, err
@@ -246,6 +249,9 @@ func init() {
 			if loc, ok := cur["SplashscreenLocation"]; ok {
 				body["SplashscreenLocation"] = loc
 			}
+		}
+		if key == "livetv" && SaveLiveTVConfig != nil {
+			return noErr(SaveLiveTVConfig(body))
 		}
 		return noErr(jf.SaveNamedConfig(key, body))
 	})
@@ -322,28 +328,26 @@ func init() {
 
 	// ---- ActivityLog ----
 	jf.Route("GET", "/System/ActivityLog/Entries", jf.Elevated, func(c *jf.Ctx) (*wasmserver.Response, error) {
-		var start, limit *int
-		if v := c.QueryInt("startIndex", -1); v >= 0 {
-			start = &v
+		q := jf.ActivityQuery{
+			StartIndex: max(0, c.QueryInt("startIndex", 0)), Limit: max(0, c.QueryInt("limit", 100)),
+			HasUserID: c.QueryBool("hasUserId"), Name: c.Query("name"), Overview: c.Query("overview"), ShortOverview: c.Query("shortOverview"),
+			Type: c.Query("type"), ItemID: c.Query("itemId"), Username: c.Query("username"), Severity: c.Query("severity"),
+			SortBy: c.QueryAll("sortBy"), SortOrder: c.QueryAll("sortOrder"),
 		}
-		if v := c.QueryInt("limit", -1); v >= 0 {
-			limit = &v
-		}
-		var minDate *time.Time
-		if s := c.Query("minDate"); s != "" {
-			if t, err := jf.ParseTime(s); err == nil {
-				minDate = &t
+		for name, dst := range map[string]**time.Time{"minDate": &q.MinDate, "maxDate": &q.MaxDate} {
+			if raw := c.Query(name); raw != "" {
+				date, err := jf.ParseTime(raw)
+				if err != nil {
+					return nil, jf.BadRequest("Invalid " + name)
+				}
+				*dst = &date
 			}
 		}
-		items, total, err := jf.QueryActivity(start, limit, minDate, c.QueryBool("hasUserId"))
+		items, total, err := jf.QueryActivity(q)
 		if err != nil {
 			return nil, err
 		}
-		si := 0
-		if start != nil {
-			si = *start
-		}
-		return jf.JSON(model.QueryResult[jf.ActivityLogEntry]{Items: items, TotalRecordCount: total, StartIndex: si})
+		return jf.JSON(model.QueryResult[jf.ActivityLogEntry]{Items: items, TotalRecordCount: total, StartIndex: q.StartIndex})
 	})
 
 	// ---- ClientLog ----
@@ -450,3 +454,6 @@ func sortCultures(c []jf.CultureDto) {
 }
 
 var _ = json.Marshal
+
+// SaveLiveTVConfig validates and refreshes local sources in the library package.
+var SaveLiveTVConfig func(map[string]any) error

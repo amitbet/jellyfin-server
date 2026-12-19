@@ -145,6 +145,13 @@ func GetUserViews(u *jf.User, query UserViewQuery) ([]*Item, error) {
 		}
 		list = append(list, v)
 	}
+	if query.IncludeExternalContent && u.Policy.EnableLiveTvAccess && tvEnabled() {
+		v, err := namedView(u, "Live TV", "", model.CollectionLiveTv, "")
+		if err != nil {
+			return nil, err
+		}
+		list = append(list, v)
+	}
 	if !query.IncludeHidden {
 		list = slices.DeleteFunc(list, func(it *Item) bool { return slices.Contains(u.Configuration.MyMediaExcludes, it.ID) })
 	}

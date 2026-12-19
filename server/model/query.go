@@ -24,9 +24,10 @@ type RatingScore = jf.RatingScore
 
 // InternalItemsQuery is the library query object.
 type InternalItemsQuery struct {
-	Recursive  bool
-	StartIndex *int
-	Limit      *int
+	IncludeVersions bool
+	Recursive       bool
+	StartIndex      *int
+	Limit           *int
 	// UserID scopes user data filters/sorts and parental control. The
 	// library package fills the user's policy from it (library.UserInfo).
 	UserID string
@@ -88,6 +89,8 @@ type InternalItemsQuery struct {
 	HasTrailer        *bool
 	HasParentalRating *bool
 
+	AudioLanguages    []string
+	SubtitleLanguages []string
 	StudioIds         []string
 	GenreIds          []string
 	ImageTypes        []string

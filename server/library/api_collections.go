@@ -3,7 +3,7 @@
 // CollectionManager.cs and Playlists/PlaylistManager.cs. Collections live
 // in the "Collections" library (CollectionType boxsets, path
 // CollectionsPath); playlists under the PlaylistsFolder. Membership is the
-// LinkedChildren list in BaseItems.Data (as Jellyfin serializes it).
+// LinkedChildren table (see links.go).
 package library
 
 import (
@@ -97,7 +97,7 @@ func AddToCollection(collectionID string, ids []string) error {
 	if bs == nil || bs.Kind != model.KindBoxSet {
 		return jf.BadRequest("No collection exists with the supplied collectionId " + collectionID)
 	}
-	changed := false
+	var entries []LinkedChild
 	for _, id := range normIDs(ids) {
 		it, err := GetItem(id)
 		if err != nil {
@@ -106,15 +106,9 @@ func AddToCollection(collectionID string, ids []string) error {
 		if it == nil {
 			return jf.BadRequest("No item exists with the supplied Id " + id)
 		}
-		if !slices.ContainsFunc(bs.Data.LinkedChildren, func(l LinkedChild) bool { return NormalizeID(l.ItemId) == id }) {
-			bs.Data.LinkedChildren = append(bs.Data.LinkedChildren, LinkedChild{Path: it.Path, ItemId: id, Type: "Manual"})
-			changed = true
-		}
+		entries = append(entries, LinkedChild{ItemId: id})
 	}
-	if !changed {
-		return nil
-	}
-	if err := SaveItem(bs); err != nil {
+	if err := editLinks(bs.ID, func() error { return insertLinks(bs.ID, entries, nil) }); err != nil {
 		return err
 	}
 	RefreshItemHook(bs.ID, RefreshOptions{MetadataRefreshMode: "FullRefresh", ImageRefreshMode: "Default"})
@@ -130,9 +124,7 @@ func RemoveFromCollection(collectionID string, ids []string) error {
 	if bs == nil || bs.Kind != model.KindBoxSet {
 		return jf.BadRequest("No collection exists with the supplied Id")
 	}
-	remove := normIDs(ids)
-	bs.Data.LinkedChildren = slices.DeleteFunc(bs.Data.LinkedChildren, func(l LinkedChild) bool { return slices.Contains(remove, NormalizeID(l.ItemId)) })
-	return SaveItem(bs)
+	return removeLinks(bs.ID, normIDs(ids))
 }
 
 func createCollection(c *jf.Ctx) (*wasmserver.Response, error) {
@@ -300,8 +292,7 @@ func CreatePlaylist(name string, ids []string, owner *jf.User, mediaType string,
 	if err != nil {
 		return nil, err
 	}
-	pl.Data.LinkedChildren = entries
-	if err := SaveItem(pl); err != nil {
+	if err := saveWithLinks(pl, entries, true); err != nil {
 		return nil, err
 	}
 	return pl, nil
@@ -361,13 +352,14 @@ func updatePlaylist(c *jf.Ctx) (*wasmserver.Response, error) {
 	if body.Name != nil {
 		pl.Name = *body.Name
 	}
+	var entries []LinkedChild
 	if body.Ids != nil {
 		u, _ := jf.GetUser(caller)
-		entries, err := newPlaylistEntries(body.Ids, u)
+		entries, err = newPlaylistEntries(body.Ids, u)
 		if err != nil {
 			return nil, err
 		}
-		pl.Data.LinkedChildren = entries
+
 	}
 	if body.Users != nil {
 		pl.Data.Shares = nil
@@ -378,7 +370,7 @@ func updatePlaylist(c *jf.Ctx) (*wasmserver.Response, error) {
 	if body.IsPublic != nil {
 		pl.Data.OpenAccess = *body.IsPublic
 	}
-	if err := SaveItem(pl); err != nil {
+	if err := saveWithLinks(pl, entries, body.Ids != nil); err != nil {
 		return nil, err
 	}
 	return noContent()
@@ -398,10 +390,13 @@ func getPlaylist(c *jf.Ctx) (*wasmserver.Response, error) {
 		return nil, err
 	}
 	ids := []string{}
-	for _, l := range pl.Data.LinkedChildren {
-		if id := NormalizeID(l.ItemId); id != "" {
-			ids = append(ids, id)
+	if err := batchedRows(model.NewQuery(), "SELECT ItemId FROM LinkedChildren WHERE ParentId=? ORDER BY Position", []any{pl.ID}, func(rows []member) bool {
+		for _, r := range rows {
+			ids = append(ids, r.ItemId)
 		}
+		return true
+	}); err != nil {
+		return nil, err
 	}
 	return jf.JSON(model.PlaylistDto{OpenAccess: pl.Data.OpenAccess, Shares: sharesOut(pl), ItemIds: ids})
 }
@@ -520,8 +515,7 @@ func addPlaylistItems(c *jf.Ctx) (*wasmserver.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	pl.Data.LinkedChildren = append(pl.Data.LinkedChildren, entries...)
-	if err := SaveItem(pl); err != nil {
+	if err := editLinks(pl.ID, func() error { return insertLinks(pl.ID, entries, qInt(c, "position")) }); err != nil {
 		return nil, err
 	}
 	return noContent()
@@ -542,21 +536,7 @@ func movePlaylistItem(c *jf.Ctx) (*wasmserver.Response, error) {
 	if perr != nil {
 		return nil, jf.BadRequest("invalid newIndex")
 	}
-	newIndex := &n
-	list := pl.Data.LinkedChildren
-	old := slices.IndexFunc(list, func(l LinkedChild) bool { return NormalizeID(l.PlaylistItemId) == entry })
-	if old < 0 {
-		old = slices.IndexFunc(list, func(l LinkedChild) bool { return NormalizeID(l.ItemId) == entry })
-	}
-	if old < 0 {
-		return noContent()
-	}
-	item := list[old]
-	list = slices.Delete(list, old, old+1)
-	idx := min(max(*newIndex, 0), len(list))
-	list = slices.Insert(list, idx, item)
-	pl.Data.LinkedChildren = list
-	if err := SaveItem(pl); err != nil {
+	if err := moveLink(pl.ID, entry, n); err != nil {
 		return nil, err
 	}
 	return noContent()
@@ -576,10 +556,7 @@ func removePlaylistItems(c *jf.Ctx) (*wasmserver.Response, error) {
 		return nil, jf.Forbidden("Forbidden")
 	}
 	entries := normIDs(c.QueryAll("entryIds"))
-	pl.Data.LinkedChildren = slices.DeleteFunc(pl.Data.LinkedChildren, func(l LinkedChild) bool {
-		return slices.Contains(entries, NormalizeID(l.PlaylistItemId))
-	})
-	if err := SaveItem(pl); err != nil {
+	if err := removeLinks(pl.ID, entries); err != nil {
 		return nil, err
 	}
 	return noContent()
@@ -602,45 +579,18 @@ func getPlaylistItems(c *jf.Ctx) (*wasmserver.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	type entry struct {
-		link LinkedChild
-		item *Item
-	}
-	var ids []string
-	for _, l := range pl.Data.LinkedChildren {
-		ids = append(ids, l.ItemId)
-	}
-	items, err := GetItems(ids)
+	q := NewUserQuery(u)
+	q.StartIndex, q.Limit = qInt(c, "startIndex"), qInt(c, "limit")
+	items, keys, total, err := linkedPage(pl, q, u)
 	if err != nil {
 		return nil, err
 	}
-	byID := map[string]*Item{}
-	for _, it := range items {
-		byID[it.ID] = it
+	out, err := ToDtos(items, dtoOptions(c), u)
+	if err != nil {
+		return nil, err
 	}
-	var entries []entry
-	vis := NewVisibility(u)
-	for _, l := range pl.Data.LinkedChildren {
-		if it := byID[NormalizeID(l.ItemId)]; it != nil && vis.Visible(it) {
-			entries = append(entries, entry{l, it})
-		}
+	for i := range out {
+		out[i].PlaylistItemId = keys[i]
 	}
-	count := len(entries)
-	if s := qInt(c, "startIndex"); s != nil {
-		entries = entries[min(*s, len(entries)):]
-	}
-	if l := qInt(c, "limit"); l != nil && *l < len(entries) {
-		entries = entries[:max(*l, 0)]
-	}
-	opts := dtoOptions(c)
-	out := []model.BaseItemDto{}
-	for _, e := range entries {
-		dto, err := ToDto(e.item, opts, u)
-		if err != nil {
-			return nil, err
-		}
-		dto.PlaylistItemId = NormalizeID(e.link.PlaylistItemId)
-		out = append(out, *dto)
-	}
-	return resultOf(out, count, qInt(c, "startIndex"))
+	return resultOf(out, total, q.StartIndex)
 }

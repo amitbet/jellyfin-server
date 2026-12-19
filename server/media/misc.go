@@ -37,12 +37,6 @@ func init() {
 		return nil, jf.NotFound("No lyric providers are installed")
 	})
 	jf.Route("GET", "/MediaSegments/{itemId}", jf.Authenticated, getMediaSegments)
-	jf.Route("GET", "/Videos/{itemId}/Trickplay/{width}/tiles.m3u8", jf.Authenticated, func(c *jf.Ctx) (*wasmserver.Response, error) {
-		return nil, jf.NotFound("No trickplay data")
-	})
-	jf.Route("GET", "/Videos/{itemId}/Trickplay/{width}/{index}", jf.Authenticated, func(c *jf.Ctx) (*wasmserver.Response, error) {
-		return nil, jf.NotFound("No trickplay data")
-	})
 	jf.Route("GET", "/Videos/{videoId}/{mediaSourceId}/Attachments/{index}", jf.Anonymous, getAttachment)
 }
 

@@ -83,9 +83,8 @@ func (c *Ctx) Query(name string) string {
 	return ""
 }
 
-// QueryAll returns every value of a repeated parameter, also splitting
-// comma-separated values (Jellyfin's CommaDelimitedCollectionModelBinder).
-func (c *Ctx) QueryAll(name string) []string {
+// QueryValues preserves opaque values such as device IDs containing commas.
+func (c *Ctx) QueryValues(name string) []string {
 	var raw []string
 	for k, vs := range c.Req.QueryAll {
 		if strings.EqualFold(k, name) {
@@ -97,8 +96,14 @@ func (c *Ctx) QueryAll(name string) []string {
 			raw = []string{v}
 		}
 	}
+	return raw
+}
+
+// QueryAll returns every value of a repeated parameter, also splitting
+// comma-separated values (Jellyfin's CommaDelimitedCollectionModelBinder).
+func (c *Ctx) QueryAll(name string) []string {
 	var out []string
-	for _, v := range raw {
+	for _, v := range c.QueryValues(name) {
 		for _, part := range strings.Split(v, ",") {
 			if part = strings.TrimSpace(part); part != "" {
 				out = append(out, part)

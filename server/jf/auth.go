@@ -142,6 +142,9 @@ func authenticate(c *Ctx) (*AuthInfo, error) {
 		if u == nil {
 			return nil, Unauthorized("Invalid token.")
 		}
+		if !CanAccessDevice(u, dev.DeviceID) {
+			return nil, Unauthorized("Device access revoked.")
+		}
 		if u.IsDisabled() {
 			return nil, Unauthorized("User account has been disabled.")
 		}

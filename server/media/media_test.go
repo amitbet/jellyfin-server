@@ -557,6 +557,9 @@ func decodeBody(t *testing.T, r *wasmserver.Response) string {
 
 func TestImageSizeMath(t *testing.T) {
 	s := imaging.Size{Width: 1000, Height: 1500}
+	if got := NewImageSize(&imageOptions{Width: ip32(3000)}, s); got != s {
+		t.Fatalf("upscaled: %+v", got)
+	}
 	if got := imaging.Resize(s, 0, 0, 300, 0); got != (imaging.Size{Width: 300, Height: 450}) {
 		t.Fatal(got)
 	}
@@ -924,5 +927,42 @@ func TestNativeHLSPlaylistAndSeek(t *testing.T) {
 	wasmserver.TestHost = host.handle
 	if strings.Contains(playlist(q), "hls1/native/") {
 		t.Fatal("older host needs encoder fallback")
+	}
+}
+
+func TestForcedSubtitlesOverrideRemembered(t *testing.T) {
+	u := &jf.User{Configuration: jf.DefaultUserConfiguration()}
+	u.Configuration.SubtitleMode = "OnlyForced"
+	u.Configuration.RememberSubtitleSelections = true
+	s := &model.MediaSourceInfo{MediaStreams: []*model.MediaStream{{Type: model.StreamSubtitle, Index: 1}, {Type: model.StreamSubtitle, Index: 2, IsForced: true}}}
+	remembered := 1
+	setDefaultSubtitleStreamIndex(s, &remembered, u, true)
+	if s.DefaultSubtitleStreamIndex == nil || *s.DefaultSubtitleStreamIndex != 2 {
+		t.Fatalf("expected forced subtitle, got %v", s.DefaultSubtitleStreamIndex)
+	}
+}
+
+func TestFirefoxRetryRetiresOnlySupersededDownmix(t *testing.T) {
+	h := newFakeHost(t)
+	l := newFakeLibrary(t)
+	l.addMovie("/media/movie.mkv", h264aacStreams())
+	for _, j := range []*transcodeJob{
+		{id: "old", playSessionID: "ps1", deviceID: "dev1", itemID: movieID, audioOnly: true},
+		{id: "other", playSessionID: "ps2", deviceID: "dev1", itemID: movieID, audioOnly: true},
+		{id: "device", playSessionID: "ps1", deviceID: "dev2", itemID: movieID, audioOnly: true},
+		{id: "item", playSessionID: "ps1", deviceID: "dev1", itemID: "different", audioOnly: true},
+		{id: "video", playSessionID: "ps1", deviceID: "dev1", itemID: movieID},
+	} {
+		registerJob(j)
+	}
+	for _, segment := range []string{"-1.mp4", "22.mp4"} {
+		q := "/?MediaSourceId=" + movieID + "&VideoCodec=h264&AudioCodec=aac&PlaySessionId=ps1&DeviceId=dev1&SegmentContainer=mp4&AllowVideoStreamCopy=false&FirefoxSeekRetry=true"
+		r := mustOK(t)(hlsSegment(ctx("GET", q, map[string]string{"itemId": movieID, "playlistId": "main", "segment": segment}), true))
+		if r.Transcode == nil || r.Transcode.VideoCodec != "h264" {
+			t.Fatal("missing H.264 retry")
+		}
+	}
+	if len(h.stopped) != 1 || h.stopped[0] != "old" || recentlyStopped("ps1") {
+		t.Fatalf("stopped %v", h.stopped)
 	}
 }

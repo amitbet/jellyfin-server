@@ -155,18 +155,25 @@ func ratingsFor(country string) map[string]*RatingScore {
 	if country == "" {
 		country = ServerConfig().MetadataCountryCode
 	}
-	return ratings[country]
+	return ratings[strings.ToLower(country)]
 }
 
 func lookupRating(m map[string]*RatingScore, rating string) (*RatingScore, bool) {
-	v, ok := m[rating]
-	return v, ok
+	if v, ok := m[rating]; ok {
+		return v, true
+	}
+	for name, v := range m {
+		if strings.EqualFold(name, rating) {
+			return v, true
+		}
+	}
+	return nil, false
 }
 
 // ParentalRatings is GetParentalRatings for the server's country.
 func ParentalRatings() []ParentalRating {
 	loadLocalization()
-	country := ServerConfig().MetadataCountryCode
+	country := strings.ToLower(ServerConfig().MetadataCountryCode)
 	var out []ParentalRating
 	m := ratings[country]
 	for _, name := range ratingOrder[country] {
@@ -247,45 +254,87 @@ func GetRatingScore(rating, countryCode string) *RatingScore {
 			return nil
 		}
 	}
-	if n, err := strconv.Atoi(strings.TrimSpace(rating)); err == nil {
-		return &RatingScore{Score: n}
+	if score := singleRating(rating, countryCode); score != nil {
+		return score
 	}
-	for _, p := range []string{"Rated :", "Rated:", "Rated "} {
-		rating = replaceFold(rating, p, "")
+	if strings.Contains(rating, "/") {
+		for _, part := range strings.Split(rating, "/") {
+			if score := singleRating(strings.TrimSpace(part), countryCode); score != nil {
+				return score
+			}
+		}
 	}
-	rating = strings.TrimSpace(rating)
-	if v, ok := lookupRating(ratingsFor(countryCode), rating); ok {
-		return v
+	return nil
+}
+
+func ageRating(value string) *RatingScore {
+	n, err := strconv.ParseInt(strings.TrimRight(strings.TrimLeft(strings.TrimSpace(value), "-"), "+"), 10, 32)
+	if err != nil || n < 0 {
+		return nil
 	}
-	if v, ok := lookupRating(ratings["us"], rating); ok {
-		return v
-	}
-	countries := make([]string, 0, len(ratings))
-	for c := range ratings {
-		countries = append(countries, c)
-	}
-	sort.Strings(countries)
-	for _, c := range countries {
-		if v, ok := ratings[c][rating]; ok {
+	return &RatingScore{Score: int(n)}
+}
+
+func singleRating(rating, country string) *RatingScore {
+	for rating != "" {
+		for _, u := range unratedValues {
+			if strings.EqualFold(rating, u) {
+				return nil
+			}
+		}
+		if score := ageRating(rating); score != nil {
+			return score
+		}
+		for _, p := range []string{"Rated :", "Rated:", "Rated "} {
+			rating = replaceFold(rating, p, "")
+		}
+		rating = strings.TrimSpace(rating)
+		local := ratingsFor(country)
+		if v, ok := lookupRating(local, rating); ok {
 			return v
 		}
-	}
-	if i := strings.Index(rating, ":"); i >= 0 {
-		if right := strings.TrimSpace(rating[i+1:]); right != "" {
-			return GetRatingScore(right, "")
+		if country != "" && len(rating) > len(country) && strings.EqualFold(rating[:len(country)], country) && strings.ContainsRune(":-", rune(rating[len(country)])) {
+			if v, ok := lookupRating(local, strings.TrimSpace(rating[len(country)+1:])); ok {
+				return v
+			}
 		}
-	}
-	if i := strings.Index(rating, "-"); i >= 0 {
-		right := rating[i+1:]
-		if right != "" {
-			code := ""
-			if c := FindLanguageInfo(rating[:i]); c != nil {
-				code = c.TwoLetterISOLanguageName
+		if v, ok := lookupRating(ratings["us"], rating); ok {
+			return v
+		}
+		countries := make([]string, 0, len(ratings))
+		for c := range ratings {
+			countries = append(countries, c)
+		}
+		sort.Strings(countries)
+		for _, c := range countries {
+			if v, ok := lookupRating(ratings[c], rating); ok {
+				return v
 			}
-			if code == "" {
-				return GetRatingScore(right, "")
+		}
+		if strings.Contains(rating, "/") {
+			return nil
+		}
+		left, right, ok := strings.Cut(rating, ":")
+		if !ok {
+			left, right, ok = strings.Cut(rating, "-")
+		}
+		if !ok {
+			return nil
+		}
+		country = strings.ToLower(strings.TrimSpace(left))
+		rating = strings.TrimSpace(right)
+		if ratings[country] == nil {
+			if lang := FindLanguageInfo(country); lang != nil {
+				country = lang.TwoLetterISOLanguageName
+			} else {
+				country = ""
 			}
-			return GetRatingScore(right, code)
+		}
+		if m := ratings[country]; m != nil && country != "" {
+			if v, ok := lookupRating(m, rating); ok {
+				return v
+			}
+			return ageRating(rating)
 		}
 	}
 	return nil

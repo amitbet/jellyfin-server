@@ -246,7 +246,12 @@ func (o *imageOptions) HasDefaultOptions(p string, size *imaging.Size) bool {
 
 // NewImageSize is ImageHelper.GetNewImageSize.
 func NewImageSize(o *imageOptions, orig imaging.Size) imaging.Size {
-	s := imaging.Resize(orig, deref(o.Width), deref(o.Height), deref(o.MaxWidth), deref(o.MaxHeight))
+	w, h := deref(o.Width), deref(o.Height)
+	if orig.Width > 0 && orig.Height > 0 {
+		w = min(w, orig.Width)
+		h = min(h, orig.Height)
+	}
+	s := imaging.Resize(orig, w, h, deref(o.MaxWidth), deref(o.MaxHeight))
 	return imaging.ResizeFill(s, deref(o.FillWidth), deref(o.FillHeight))
 }
 

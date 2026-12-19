@@ -124,6 +124,11 @@ func TestNormalizePath(t *testing.T) {
 }
 
 func TestRatingScore(t *testing.T) {
+	for rating, want := range map[string]int{"-12": 12, "18+": 18, "NO:6 år": 6, "us:pg-13": 13, "NR / unknown / US:R": 17, "M/12": 12, "US:PG / US:R": 10} {
+		if s := GetRatingScore(rating, "us"); s == nil || s.Score != want {
+			t.Errorf("%q = %+v, want %d", rating, s, want)
+		}
+	}
 	if s := GetRatingScore("PG-13", "us"); s == nil || s.Score != 13 {
 		t.Fatalf("%+v", s)
 	}

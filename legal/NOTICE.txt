@@ -1,4 +1,4 @@
-Jellyfin is Copyright (c) the Jellyfin contributors (https://github.com/jellyfin/jellyfin/blob/v10.11.11/CONTRIBUTORS.md),
+Jellyfin is Copyright (c) the Jellyfin contributors (https://github.com/jellyfin/jellyfin/blob/v12.4/CONTRIBUTORS.md),
 and derived from Emby (Copyright (c) Media Browser / Emby contributors), licensed under GPL-2.0.
 jellyfin-web is Copyright (c) the jellyfin-web contributors, licensed under GPL-2.0; its bundled
 third-party notices are included inside web.zip.

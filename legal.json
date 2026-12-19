@@ -1,0 +1,22 @@
+{
+  "components": [
+    {
+      "name": "Jellyfin server port and localization data",
+      "license": "GPL-2.0-only",
+      "source": "https://github.com/jellyfin/jellyfin/tree/v12.4",
+      "licenseFile": "legal/GPL-2.0.txt"
+    },
+    {
+      "name": "Jellyfin Web 12.4 and bundled assets",
+      "license": "GPL-2.0-only and bundled notices in web.zip",
+      "source": "https://github.com/jellyfin/jellyfin-web/tree/v12.4",
+      "licenseFile": "legal/NOTICE.txt"
+    },
+    {
+      "name": "Go runtime and linked modules in server.wasm",
+      "license": "Individual licenses listed below",
+      "source": "https://github.com/amitbet/jellyfin-server/tree/main/server",
+      "licenseFile": "legal/DEPENDENCIES.generated.txt"
+    }
+  ]
+}

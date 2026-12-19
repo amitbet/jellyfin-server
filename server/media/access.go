@@ -3,18 +3,16 @@
 // AudioController streams are [AllowAnonymous]-like and check nothing.
 //
 // Rule (documented in README "Security"):
-//   - a valid token (Authorization header, X-Emby-Token, ApiKey or
-//     api_key) → the token's user must be able to see the item
+//   - a valid token (Authorization header or ApiKey query, plus
+//     X-Emby-Token and api_key when legacy authorization is enabled) → the token's user must be able to see the item
 //     (IsVisibleStandalone); API keys see everything;
 //   - no valid token → the request must carry a PlaySessionId that an
 //     authorized PlaybackInfo call created for the same item; it streams
 //     with that call's user's access;
 //   - otherwise 401.
 //
-// jellyfin-web, Jellyfin Android/Android TV, Swiftfin, Kodi and Infuse put
-// ApiKey/api_key (or the token header) on stream URLs, and server-built
-// TranscodingUrls carry ApiKey and PlaySessionId, so normal playback is
-// unaffected.
+// jellyfin-web sends ApiKey on direct streams. Server-built
+// TranscodingUrls carry ApiKey and PlaySessionId.
 package media
 
 import (

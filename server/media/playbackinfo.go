@@ -261,6 +261,10 @@ func postPlaybackInfo(c *jf.Ctx) (*wasmserver.Response, error) {
 func setDeviceSpecificData(c *jf.Ctx, it *library.Item, ms *model.MediaSourceInfo, profile *model.DeviceProfile, u *jf.User,
 	maxBitrate *int, startTicks int64, mediaSourceID string, audioIdx, subIdx, maxCh *int, playSessionID string,
 	enableDirectPlay, enableDirectStream, enableTranscoding, allowVideoCopy, allowAudioCopy, burnIn bool) {
+	if it.Kind == model.KindLiveTvChannel {
+		ms.SupportsDirectPlay = enableDirectPlay
+		return
+	}
 	sb := dlna.NewStreamBuilder(transcoder)
 	o := dlna.NewMediaOptions()
 	o.MediaSources = []*model.MediaSourceInfo{ms}

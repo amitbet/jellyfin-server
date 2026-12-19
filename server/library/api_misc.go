@@ -3,7 +3,7 @@
 // SuggestionsController.cs, InstantMixController.cs (+ Library/MusicManager.cs),
 // TrailersController.cs, MoviesController.cs, ItemRefreshController.cs,
 // ItemLookupController.cs, ChannelsController.cs (no channels) and
-// LiveTvController.cs (Live TV disabled).
+// LiveTvController.cs (recording and tuner discovery placeholders).
 package library
 
 import (
@@ -173,7 +173,7 @@ func getQueryFilters(c *jf.Ctx) (*wasmserver.Response, error) {
 	var parent *Item
 	if !(len(include) == 1 && slices.Contains([]string{model.KindBoxSet, model.KindPlaylist, model.KindTrailer, model.KindProgram}, include[0])) {
 		if pid := NormalizeID(c.Query("parentId")); pid != "" {
-			if parent, err = GetItem(pid); err != nil {
+			if parent, err = itemForUser(pid, u); err != nil {
 				return nil, err
 			}
 		}
@@ -198,7 +198,45 @@ func getQueryFilters(c *jf.Ctx) (*wasmserver.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := model.QueryFilters{Genres: []model.NameGuidPair{}, Tags: []string{}}
+	out := model.QueryFilters{Genres: []model.NameGuidPair{}, Tags: []string{}, AudioLanguages: []model.NameValuePair{}, SubtitleLanguages: []model.NameValuePair{}}
+	// QueryItemValues has already applied the user and parent restrictions.
+	q.GroupByPresentationUniqueKey = false
+	tail, args := buildQuery(q, nil)
+	var tags []struct{ Value string }
+	if err := jf.QueryRows(&tags, `SELECT DISTINCT v.Value FROM ItemValues v JOIN ItemValuesMap m ON m.ItemValueId=v.ItemValueId WHERE v.Type=? AND m.ItemId IN (SELECT b.Id `+tail+`) ORDER BY v.Value COLLATE NOCASE`, append([]any{ivTags}, args...)...); err != nil {
+		return nil, err
+	}
+	for _, tag := range tags {
+		out.Tags = append(out.Tags, tag.Value)
+	}
+	if slices.Contains(include, model.KindSeries) || slices.Contains(include, model.KindSeason) {
+		q.IncludeItemTypes = append(slices.Clone(include), model.KindEpisode)
+	}
+	if slices.Contains(q.IncludeItemTypes, model.KindMovie) || slices.Contains(q.IncludeItemTypes, model.KindEpisode) {
+		q.IncludeVersions = true
+		tail, args = buildQuery(q, nil)
+		var rows []struct {
+			StreamType int
+			Language   string
+		}
+		if err := jf.QueryRows(&rows, `SELECT DISTINCT StreamType, COALESCE(NULLIF(Language,''),'und') AS Language FROM MediaStreamInfos WHERE StreamType IN (0,2) AND ItemId IN (SELECT b.Id `+tail+`)`, args...); err != nil {
+			return nil, err
+		}
+		for _, row := range rows {
+			pair := model.NameValuePair{Name: row.Language, Value: row.Language}
+			if culture := jf.FindLanguageInfo(row.Language); culture != nil {
+				pair.Name = culture.DisplayName + " (" + row.Language + ")"
+			}
+			if row.StreamType == model.StreamAudio.Number() {
+				out.AudioLanguages = append(out.AudioLanguages, pair)
+			} else {
+				out.SubtitleLanguages = append(out.SubtitleLanguages, pair)
+			}
+		}
+		byName := func(a, b model.NameValuePair) int { return strings.Compare(a.Name, b.Name) }
+		slices.SortFunc(out.AudioLanguages, byName)
+		slices.SortFunc(out.SubtitleLanguages, byName)
+	}
 	for _, r := range res {
 		out.Genres = append(out.Genres, model.NameGuidPair{Name: r.Item.Name, Id: r.Item.ID})
 	}
@@ -789,33 +827,24 @@ func externalIDInfos(it *Item) []model.ExternalIdInfo {
 	return []model.ExternalIdInfo{}
 }
 
-// ---- Live TV (disabled) ----
+// ---- Live TV ----
 
 func registerLiveTv() {
 	emptyResult := func(c *jf.Ctx) (*wasmserver.Response, error) { return resultOf(nil, 0, qInt(c, "startIndex")) }
 	emptyArray := func(c *jf.Ctx) (*wasmserver.Response, error) { return jf.JSON([]any{}) }
-	route("GET", "/LiveTv/Info", jf.LiveTvAccess, func(c *jf.Ctx) (*wasmserver.Response, error) {
-		return jf.JSON(map[string]any{"Services": []any{}, "IsEnabled": false, "EnabledUsers": []string{}})
-	})
-	for _, p := range []string{"/LiveTv/Channels", "/LiveTv/Programs", "/LiveTv/Programs/Recommended", "/LiveTv/Recordings", "/LiveTv/Recordings/Series",
+	registerLiveSources()
+	for _, p := range []string{"/LiveTv/Recordings", "/LiveTv/Recordings/Series",
 		"/LiveTv/Recordings/Folders", "/LiveTv/Recordings/Groups", "/LiveTv/Timers", "/LiveTv/SeriesTimers"} {
 		route("GET", p, jf.LiveTvAccess, emptyResult)
 	}
-	route("POST", "/LiveTv/Programs", jf.LiveTvAccess, emptyResult)
-	for _, p := range []string{"/LiveTv/GuideInfo"} {
-		route("GET", p, jf.LiveTvAccess, func(c *jf.Ctx) (*wasmserver.Response, error) {
-			now := model.FormatDate(nowUTC())
-			return jf.JSON(map[string]any{"StartDate": now, "EndDate": now})
-		})
-	}
-	for _, p := range []string{"/LiveTv/ListingProviders/Default", "/LiveTv/Timers/Defaults"} {
+	for _, p := range []string{"/LiveTv/Timers/Defaults"} {
 		route("GET", p, jf.Elevated, func(c *jf.Ctx) (*wasmserver.Response, error) { return jf.JSON(map[string]any{}) })
 	}
-	for _, p := range []string{"/LiveTv/TunerHosts/Types", "/LiveTv/Tuners/Discvover", "/LiveTv/Tuners/Discover", "/LiveTv/ListingProviders/Lineups", "/LiveTv/ListingProviders/SchedulesDirect/Countries", "/LiveTv/ChannelMappingOptions"} {
+	for _, p := range []string{"/LiveTv/Tuners/Discvover", "/LiveTv/Tuners/Discover", "/LiveTv/ListingProviders/Lineups", "/LiveTv/ListingProviders/SchedulesDirect/Countries", "/LiveTv/ChannelMappingOptions"} {
 		route("GET", p, jf.Elevated, emptyArray)
 	}
 	notFound := func(c *jf.Ctx) (*wasmserver.Response, error) { return nil, jf.NotFound("Live TV is not enabled") }
-	for _, p := range []string{"/LiveTv/Channels/{channelId}", "/LiveTv/Programs/{programId}", "/LiveTv/Recordings/{recordingId}", "/LiveTv/Timers/{timerId}", "/LiveTv/SeriesTimers/{timerId}", "/LiveTv/Recordings/Groups/{groupId}"} {
+	for _, p := range []string{"/LiveTv/Recordings/{recordingId}", "/LiveTv/Timers/{timerId}", "/LiveTv/SeriesTimers/{timerId}", "/LiveTv/Recordings/Groups/{groupId}"} {
 		route("GET", p, jf.LiveTvAccess, notFound)
 	}
 }

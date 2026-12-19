@@ -49,6 +49,7 @@ type Result struct {
 	HasMetadata         bool
 	Name                string
 	OriginalTitle       string
+	OriginalLanguage    string
 	Overview            string
 	Tagline             string
 	OfficialRating      string
@@ -281,7 +282,7 @@ func (c *Client) movieMetadata(info LookupInfo) (*Result, error) {
 		}
 		return nil, err
 	}
-	res := &Result{HasMetadata: true, Name: m.Title, OriginalTitle: m.OriginalTitle, Tagline: m.Tagline,
+	res := &Result{HasMetadata: true, Name: m.Title, OriginalLanguage: m.OriginalLanguage, OriginalTitle: m.OriginalTitle, Tagline: m.Tagline,
 		Overview: strings.ReplaceAll(m.Overview, "\n\n", "\n")}
 	if res.Name == "" {
 		res.Name = m.OriginalTitle
@@ -406,7 +407,7 @@ func (c *Client) seriesMetadata(info LookupInfo) (*Result, error) {
 		}
 		return nil, err
 	}
-	res := &Result{HasMetadata: true, Name: s.Name, OriginalTitle: s.OriginalName, Overview: s.Overview, HomePageURL: s.Homepage}
+	res := &Result{HasMetadata: true, Name: s.Name, OriginalLanguage: s.OriginalLang, OriginalTitle: s.OriginalName, Overview: s.Overview, HomePageURL: s.Homepage}
 	res.setID("Tmdb", strconv.Itoa(s.ID))
 	res.CommunityRating = f64(s.VoteAverage)
 	for _, n := range s.Networks {

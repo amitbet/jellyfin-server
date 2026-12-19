@@ -29,6 +29,13 @@ const PlaceholderID = "00000000000000000000000000000001"
 
 func init() {
 	jf.AddMigration("0100_library_schema", schemaSQL...)
+	jf.AddDataMigration("1204_rating_levels", migrateRatingLevels)
+	jf.AddMigration("1202_library_reads",
+		`CREATE INDEX IF NOT EXISTS IX_UserData_Resume ON UserData(UserId,LastPlayedDate DESC,ItemId) WHERE PlaybackPositionTicks>0`,
+		`CREATE INDEX IF NOT EXISTS IX_UserData_Recent ON UserData(UserId,Played,LastPlayedDate DESC,ItemId)`,
+		`CREATE INDEX IF NOT EXISTS IX_BaseItems_Children ON BaseItems(ParentId,SortName,Id)`,
+		`CREATE INDEX IF NOT EXISTS IX_BaseItems_Versions ON BaseItems(PrimaryVersionId) WHERE PrimaryVersionId IS NOT NULL`,
+		`CREATE INDEX IF NOT EXISTS IX_MediaStreams_Language ON MediaStreamInfos(StreamType,Language,ItemId)`)
 }
 
 var schemaSQL = []string{
@@ -336,4 +343,42 @@ var schemaSQL = []string{
 	RefreshStatus TEXT,
 	RefreshProgress REAL
 )`,
+}
+
+// MigrateRatingLevels recalculates each distinct rating once. Preserve inherited
+// values on items without their own rating, and honor custom overrides.
+func migrateRatingLevels() error {
+	const rating = "coalesce(nullif(CustomRating,''),OfficialRating)"
+	return InTx(func() error {
+		if _, err := jf.Exec("CREATE TEMP TABLE RatingLevels (Rating TEXT PRIMARY KEY, Score INTEGER, SubScore INTEGER)"); err != nil {
+			return err
+		}
+		if _, err := jf.Exec("INSERT OR IGNORE INTO RatingLevels(Rating) SELECT " + rating + " FROM BaseItems WHERE " + rating + "<>''"); err != nil {
+			return err
+		}
+		country := jf.ServerConfig().MetadataCountryCode
+		last := ""
+		for {
+			var rows []struct{ Rating string }
+			if err := jf.QueryRows(&rows, "SELECT Rating FROM RatingLevels WHERE Rating>? ORDER BY Rating LIMIT 256", last); err != nil {
+				return err
+			}
+			if len(rows) == 0 {
+				break
+			}
+			for _, row := range rows {
+				last = row.Rating
+				if score := jf.GetRatingScore(last, country); score != nil {
+					if _, err := jf.Exec("UPDATE RatingLevels SET Score=?,SubScore=? WHERE Rating=?", score.Score, nullInt(score.SubScore), last); err != nil {
+						return err
+					}
+				}
+			}
+		}
+		if _, err := jf.Exec("UPDATE BaseItems SET (InheritedParentalRatingValue,InheritedParentalRatingSubValue)=(SELECT Score,SubScore FROM RatingLevels WHERE Rating=" + rating + ") WHERE " + rating + "<>''"); err != nil {
+			return err
+		}
+		_, err := jf.Exec("DROP TABLE RatingLevels")
+		return err
+	})
 }

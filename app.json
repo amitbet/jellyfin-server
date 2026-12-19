@@ -3,11 +3,14 @@
   "id": "jellyfin-server",
   "name": "Jellyfin Server",
   "icon": "icon.svg",
-  "version": "0.1.10",
+  "version": "0.2.0",
   "description": "A Jellyfin-compatible media server that runs inside the DynApp Agent. Stream the movies, shows and music in folders you choose to Jellyfin apps and the Jellyfin web client on your network. Requires DynApp Agent 0.1.138 or newer and ffmpeg for playback conversion.",
   "tags": ["server", "media", "video", "music"],
   "author": {"name": "DynApp"},
   "license": "GPL-2.0-only",
+  "minShellVersion": "0.0.0",
+  "source": {"root": "server", "language": "Go", "framework": "DynApp Wasm"},
+  "shareability": {"modifiableByA2": true},
   "assets": {"icon": "icon.svg", "screenshots": []},
   "updates": {"storeId": "amit-bet/jellyfin-server"},
   "backendPermissions": [],
@@ -25,18 +28,19 @@
       {"permission": "server.store", "reason": "Keeps your media library, users, watch history and settings in a private database on this computer."},
       {"permission": "server.blobs", "quotaMB": 8192, "reason": "Stores posters, artwork, profile pictures and extracted subtitles for your library on this computer."},
       {"permission": "server.jobs", "reason": "Scans your media folders and refreshes library details in the background, even when no player is open."},
-      {"permission": "server.net", "reason": "Looks up movie and TV details and artwork from The Movie Database (TMDb).", "connect": [
+      {"permission": "server.net", "reason": "Looks up movie and TV details and artwork from TMDb. Optional ListenBrainz suggestions use MusicBrainz artist IDs.", "connect": [
         "https://api.themoviedb.org/3/",
-        "https://image.tmdb.org/t/p/"
+        "https://image.tmdb.org/t/p/",
+        "https://labs.api.listenbrainz.org/similar-artists/json"
       ]},
       {"permission": "server.http", "reason": "Lets Jellyfin apps and the Jellyfin web client on your network sign in with their own Jellyfin accounts."},
       {"permission": "server.files", "configKey": "mediaFolders", "reason": "Reads the media folders you choose so they can be played; it never changes or deletes your files."},
       {"permission": "server.media", "transcode": true, "reason": "Uses ffmpeg on this computer to read media details, make thumbnails and convert video for players that need it."}
     ],
     "config": [
-      {"key": "mediaFolders", "type": "paths", "default": [], "label": "Media folders", "help": "Folders with movies, shows and music. Jellyfin only reads them."},
+      {"key": "mediaFolders", "type": "paths", "default": [], "label": "Media folders", "help": "Folders with media, books, M3U playlists and XMLTV guides. Jellyfin only reads them."},
       {"key": "ffmpegPath", "type": "string", "default": "", "label": "ffmpeg location", "help": "Optional full path to ffmpeg (for example /usr/lib/jellyfin-ffmpeg/ffmpeg). Empty finds it automatically."}
     ]
   },
-  "scripts": {"build": "node build.mjs", "test": "node build.mjs --test"}
+  "scripts": {"build": "node build.mjs", "test": "node build.mjs --test", "typecheck": "cd server && go vet ./..."}
 }

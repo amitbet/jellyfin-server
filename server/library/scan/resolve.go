@@ -565,6 +565,9 @@ func (r *Resolver) resolveVideos(parent *Parent, entries []Entry, multiEditions 
 		}
 	}
 	resolved := naming.ResolveVideoList(infos, r.Naming, multiEditions, parseName, libraryRoot)
+	if kind == model.KindEpisode {
+		resolved = naming.GroupEpisodeVersions(resolved, r.Naming)
+	}
 	extra := leftOver
 	mixed := len(resolved) > 1 || (parent != nil && parent.IsTopParent)
 	var items []*library.Item
@@ -1181,10 +1184,10 @@ func (r *Resolver) resolveBook(a *args) *library.Item {
 		if len(books) != 1 {
 			return nil
 		}
-		return &library.Item{Kind: model.KindBook, Path: books[0].Path}
+		return bookItem(books[0].Path, naming.FileName(a.path()), false)
 	}
 	if hasExt(a.path(), bookExtensions) {
-		return &library.Item{Kind: model.KindBook, Path: a.path(), IsInMixedFolder: true}
+		return bookItem(a.path(), naming.FileNameWithoutExtension(a.path()), true)
 	}
 	return nil
 }

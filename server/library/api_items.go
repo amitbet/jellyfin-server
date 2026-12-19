@@ -52,6 +52,15 @@ func itemsQueryFromRequest(c *jf.Ctx, u *jf.User, opts model.DtoOptions) *model.
 	q.HasParentalRating = c.QueryBool("hasParentalRating")
 	q.HasSpecialFeature = c.QueryBool("hasSpecialFeature")
 	q.HasSubtitles = c.QueryBool("hasSubtitles")
+	q.AudioLanguages = c.QueryAll("audioLanguages")
+	q.SubtitleLanguages = c.QueryAll("subtitleLanguages")
+	if len(q.SubtitleLanguages) > 0 && q.HasSubtitles != nil {
+		if *q.HasSubtitles {
+			q.HasSubtitles = nil
+		} else {
+			q.SubtitleLanguages = nil
+		}
+	}
 	q.HasThemeSong = c.QueryBool("hasThemeSong")
 	q.HasThemeVideo = c.QueryBool("hasThemeVideo")
 	q.HasTrailer = c.QueryBool("hasTrailer")
@@ -202,6 +211,9 @@ func getItems(c *jf.Ctx) (*wasmserver.Response, error) {
 		parent = folder
 	}
 	recursive := c.QueryBool("recursive")
+	if recursive == nil && folder.Kind == model.KindCollectionFolder && len(includeTypes) > 0 {
+		recursive = model.Ptr(true)
+	}
 	if folder.CollectionType() == model.CollectionPlaylists {
 		recursive = model.Ptr(true)
 		includeTypes = []string{model.KindPlaylist}
@@ -299,6 +311,9 @@ func activeSessionItems(userID string) []string {
 			var item struct{ Id string }
 			if jsonUnmarshal(s.NowPlayingItem, &item) == nil && item.Id != "" {
 				out = append(out, NormalizeID(item.Id))
+				if s.PlayState.MediaSourceID != nil {
+					out = append(out, NormalizeID(*s.PlayState.MediaSourceID))
+				}
 			}
 		}
 	}

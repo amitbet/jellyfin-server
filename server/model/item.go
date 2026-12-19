@@ -16,6 +16,7 @@ import "github.com/amitbet/jellyfin-server/server/jf"
 // BaseItemDto is MediaBrowser.Model.Dto.BaseItemDto.
 type BaseItemDto struct {
 	Name                         string                       `json:"Name,omitzero"`
+	OriginalLanguage             string                       `json:"OriginalLanguage,omitzero"`
 	OriginalTitle                string                       `json:"OriginalTitle,omitzero"`
 	ServerId                     string                       `json:"ServerId,omitzero"`
 	Id                           string                       `json:"Id"`
@@ -327,8 +328,10 @@ type QueryFiltersLegacy struct {
 
 // QueryFilters is MediaBrowser.Model.Querying.QueryFilters.
 type QueryFilters struct {
-	Genres []NameGuidPair `json:"Genres"`
-	Tags   []string       `json:"Tags"`
+	AudioLanguages    []NameValuePair `json:"AudioLanguages"`
+	SubtitleLanguages []NameValuePair `json:"SubtitleLanguages"`
+	Genres            []NameGuidPair  `json:"Genres"`
+	Tags              []string        `json:"Tags"`
 }
 
 // RecommendationDto is MediaBrowser.Model.Dto.RecommendationDto.
@@ -365,12 +368,14 @@ type ImageOption struct {
 
 // TypeOptions is MediaBrowser.Model.Configuration.TypeOptions.
 type TypeOptions struct {
-	Type                 string        `json:"Type,omitzero"`
-	MetadataFetchers     []string      `json:"MetadataFetchers"`
-	MetadataFetcherOrder []string      `json:"MetadataFetcherOrder"`
-	ImageFetchers        []string      `json:"ImageFetchers"`
-	ImageFetcherOrder    []string      `json:"ImageFetcherOrder"`
-	ImageOptions         []ImageOption `json:"ImageOptions"`
+	SimilarItemProviders     []string      `json:"SimilarItemProviders"`
+	SimilarItemProviderOrder []string      `json:"SimilarItemProviderOrder"`
+	Type                     string        `json:"Type,omitzero"`
+	MetadataFetchers         []string      `json:"MetadataFetchers"`
+	MetadataFetcherOrder     []string      `json:"MetadataFetcherOrder"`
+	ImageFetchers            []string      `json:"ImageFetchers"`
+	ImageFetcherOrder        []string      `json:"ImageFetcherOrder"`
+	ImageOptions             []ImageOption `json:"ImageOptions"`
 }
 
 // LibraryOptions is MediaBrowser.Model.Configuration.LibraryOptions.
@@ -476,11 +481,12 @@ type LibraryOptionInfoDto struct {
 
 // LibraryTypeOptionsDto is Jellyfin.Api.Models.LibraryDtos.LibraryTypeOptionsDto.
 type LibraryTypeOptionsDto struct {
-	Type                string                 `json:"Type,omitzero"`
-	MetadataFetchers    []LibraryOptionInfoDto `json:"MetadataFetchers"`
-	ImageFetchers       []LibraryOptionInfoDto `json:"ImageFetchers"`
-	SupportedImageTypes []string               `json:"SupportedImageTypes"`
-	DefaultImageOptions []ImageOption          `json:"DefaultImageOptions"`
+	SimilarItemProviders []LibraryOptionInfoDto `json:"SimilarItemProviders"`
+	Type                 string                 `json:"Type,omitzero"`
+	MetadataFetchers     []LibraryOptionInfoDto `json:"MetadataFetchers"`
+	ImageFetchers        []LibraryOptionInfoDto `json:"ImageFetchers"`
+	SupportedImageTypes  []string               `json:"SupportedImageTypes"`
+	DefaultImageOptions  []ImageOption          `json:"DefaultImageOptions"`
 }
 
 // LibraryOptionsResultDto is Jellyfin.Api.Models.LibraryDtos.LibraryOptionsResultDto.

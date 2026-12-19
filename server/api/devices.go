@@ -82,12 +82,29 @@ func init() {
 		return noErr(jf.UpdateDeviceOptions(c.Query("id"), dto.CustomName))
 	})
 	jf.Route("DELETE", "/Devices", jf.Elevated, func(c *jf.Ctx) (*wasmserver.Response, error) {
-		devs, err := jf.DevicesWhere(c.Query("id"), "")
-		if err != nil {
-			return nil, err
+		// Validate the entire batch before revoking any sessions.
+		ids := c.QueryValues("id")
+		if len(ids) == 0 {
+			return nil, jf.BadRequest("Device id required")
 		}
-		if len(devs) == 0 {
-			return nil, jf.NotFound("")
+		var devs []jf.Device
+		seen := map[string]bool{}
+		for _, id := range ids {
+			if id == "" {
+				return nil, jf.BadRequest("Device id required")
+			}
+			if seen[id] {
+				continue
+			}
+			seen[id] = true
+			matches, err := jf.DevicesWhere(id, "")
+			if err != nil {
+				return nil, err
+			}
+			if len(matches) == 0 {
+				return nil, jf.BadRequest("Unknown device")
+			}
+			devs = append(devs, matches...)
 		}
 		for i := range devs {
 			if err := jf.Logout(&devs[i]); err != nil {

@@ -50,6 +50,7 @@
 package library
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/amitbet/jellyfin-server/server/jf"
@@ -674,6 +675,8 @@ func DeleteItem(ids ...string) error {
 				return err
 			}
 			for _, stmt := range []string{
+				`DELETE FROM LinkedChildren WHERE ParentId IN (` + ph + `)`,
+				`DELETE FROM LinkedChildren WHERE ItemId IN (` + ph + `)`,
 				`DELETE FROM AncestorIds WHERE ItemId IN (` + ph + `)`,
 				`DELETE FROM AncestorIds WHERE ParentItemId IN (` + ph + `)`,
 				`DELETE FROM AttachmentStreamInfos WHERE ItemId IN (` + ph + `)`,
@@ -1030,18 +1033,23 @@ func updatePeople(itemID string, people []PersonInfo) error {
 		seen[key] = true
 		list = append(list, p)
 	}
-	var previous []struct{ PeopleId string }
-	if err := jf.QueryRows(&previous, `SELECT DISTINCT PeopleId FROM PeopleBaseItemMap WHERE ItemId = ?`, itemID); err != nil {
+	list = slices.DeleteFunc(list, func(p PersonInfo) bool { return p.Type == "Artist" || p.Type == "AlbumArtist" })
+	previous, err := GetPeople(itemID)
+	if err != nil {
 		return err
 	}
+	if slices.EqualFunc(previous, list, func(a, b PersonInfo) bool {
+		return a.Name == b.Name && a.Type == b.Type && a.Role == b.Role &&
+			(a.SortOrder == b.SortOrder || a.SortOrder != nil && b.SortOrder != nil && *a.SortOrder == *b.SortOrder)
+	}) {
+		return nil
+	}
+
 	if _, err := jf.Exec(`DELETE FROM PeopleBaseItemMap WHERE ItemId = ?`, itemID); err != nil {
 		return err
 	}
 	order := 0
 	for _, p := range list {
-		if p.Type == "Artist" || p.Type == "AlbumArtist" {
-			continue
-		}
 		var rows []struct{ Id string }
 		if err := jf.QueryRows(&rows, `SELECT Id FROM Peoples WHERE Name = ? AND PersonType = ? LIMIT 1`, p.Name, p.Type); err != nil {
 			return err
@@ -1062,7 +1070,7 @@ func updatePeople(itemID string, people []PersonInfo) error {
 		order++
 	}
 	for _, p := range previous {
-		if _, err := jf.Exec(`DELETE FROM Peoples WHERE Id = ? AND NOT EXISTS (SELECT 1 FROM PeopleBaseItemMap m WHERE m.PeopleId = Peoples.Id)`, p.PeopleId); err != nil {
+		if _, err := jf.Exec(`DELETE FROM Peoples WHERE Id = ? AND NOT EXISTS (SELECT 1 FROM PeopleBaseItemMap m WHERE m.PeopleId = Peoples.Id)`, p.ID); err != nil {
 			return err
 		}
 	}

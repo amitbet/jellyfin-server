@@ -311,6 +311,7 @@ type ExternalIDs struct {
 
 // Movie is GET /movie/{id}.
 type Movie struct {
+	OriginalLanguage    string      `json:"original_language"`
 	ID                  int         `json:"id"`
 	Title               string      `json:"title"`
 	OriginalTitle       string      `json:"original_title"`

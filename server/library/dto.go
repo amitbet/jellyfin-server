@@ -13,7 +13,6 @@
 package library
 
 import (
-	"math/rand"
 	"strconv"
 	"strings"
 	"time"
@@ -136,6 +135,9 @@ func (c *dtoCtx) build(it *Item, opts model.DtoOptions, u *jf.User, owner *Item)
 			return nil, err
 		}
 	}
+	if IsVideoKind(it.Kind) && opts.ContainsField("Trickplay") {
+		dto.Trickplay = TrickplayFor(it, u)
+	}
 	if HasMediaSources(it.Kind) && opts.ContainsField("MediaSources") {
 		uid := ""
 		if u != nil {
@@ -209,8 +211,12 @@ func (c *dtoCtx) attachUserSpecificInfo(dto *model.BaseItemDto, it *Item, u *jf.
 		if dto.ChildCount == nil && it.ChannelID == "" {
 			if it.Kind == model.KindMusicAlbum || it.Kind == model.KindSeason || it.Kind == model.KindPlaylist {
 				dto.ChildCount = dto.RecursiveItemCount
-				if n := len(it.Data.LinkedChildren); n > 0 && dto.ChildCount == nil {
-					dto.ChildCount = model.Ptr(n)
+				if it.Kind == model.KindPlaylist && dto.ChildCount == nil {
+					n, err := recursiveChildCount(it, u)
+					if err != nil {
+						return err
+					}
+					dto.ChildCount = &n
 				}
 			}
 			if opts.ContainsField("ChildCount") && dto.ChildCount == nil {
@@ -228,8 +234,11 @@ func (c *dtoCtx) attachUserSpecificInfo(dto *model.BaseItemDto, it *Item, u *jf.
 			dto.DateLastMediaAdded = dateOrMin(it.DateLastMediaAdded)
 		}
 	} else if opts.EnableUserData {
-		ud := userDataDto(it, d)
-		dto.UserData = &ud
+		ud, err := UserDataDto(it, d, dto, u, opts)
+		if err != nil {
+			return err
+		}
+		dto.UserData = ud
 	}
 	if opts.ContainsField("PlayAccess") {
 		dto.PlayAccess = model.Ptr(PlayAccess(u))
@@ -249,10 +258,6 @@ func dateOrMin(t *time.Time) *string {
 // childCount is DtoService.GetChildCount / Folder.GetChildCount.
 func childCount(it *Item, u *jf.User) (int, error) {
 	switch it.Kind {
-	case model.KindCollectionFolder, model.KindUserView:
-		// "too slow to calculate for top level folders": Jellyfin returns a
-		// random 1-9 so clients do not treat the folder as empty.
-		return 1 + rand.Intn(9), nil
 	case model.KindSeries:
 		return CountItems(&model.InternalItemsQuery{UserID: u.ID, SeriesPresentationUniqueKey: it.PresentationUniqueKey, IncludeItemTypes: []string{model.KindSeason}, IsVirtualItem: model.Ptr(false)})
 	}
@@ -485,6 +490,7 @@ func (c *dtoCtx) attachBasicFields(dto *model.BaseItemDto, it *Item, owner *Item
 	if opts.ContainsField("Overview") {
 		dto.Overview = it.Overview
 	}
+	dto.OriginalLanguage = it.Data.OriginalLanguage
 	if opts.ContainsField("OriginalTitle") {
 		dto.OriginalTitle = it.OriginalTitle
 	}
@@ -554,6 +560,21 @@ func (c *dtoCtx) attachBasicFields(dto *model.BaseItemDto, it *Item, owner *Item
 		}
 		dto.AlbumArtists = c.artistPairs(it.AlbumArtists)
 	}
+	if (IsVideoKind(it.Kind) || it.Kind == model.KindAudioBook || it.Kind == model.KindAudio) && opts.ContainsField("Chapters") {
+		chapters, err := GetChapters(it.ID)
+		if err != nil {
+			return err
+		}
+		for i := range chapters {
+			if chapters[i].ImagePath != "" {
+				chapters[i].ImageTag = ImageTag(it, ImageInfo{Path: chapters[i].ImagePath, DateModified: chapters[i].ImageDateModified.Time})
+			}
+		}
+		if chapters == nil {
+			chapters = []model.ChapterInfo{}
+		}
+		dto.Chapters = chapters
+	}
 	if IsVideoKind(it.Kind) {
 		vt := it.Data.VideoType
 		if vt == "" {
@@ -576,24 +597,6 @@ func (c *dtoCtx) attachBasicFields(dto *model.BaseItemDto, it *Item, owner *Item
 			if n := 1 + len(it.Data.LocalAlternateVersions) + len(it.Data.LinkedAlternateVersions); n != 1 {
 				dto.MediaSourceCount = model.Ptr(n)
 			}
-		}
-		if opts.ContainsField("Chapters") {
-			chapters, err := GetChapters(it.ID)
-			if err != nil {
-				return err
-			}
-			for i := range chapters {
-				if chapters[i].ImagePath != "" {
-					chapters[i].ImageTag = ImageTag(it, ImageInfo{Path: chapters[i].ImagePath, DateModified: chapters[i].ImageDateModified.Time})
-				}
-			}
-			if chapters == nil {
-				chapters = []model.ChapterInfo{}
-			}
-			dto.Chapters = chapters
-		}
-		if opts.ContainsField("Trickplay") {
-			dto.Trickplay = map[string]map[string]any{}
 		}
 		if it.ExtraType != "" {
 			dto.ExtraType = model.Ptr(it.ExtraType)

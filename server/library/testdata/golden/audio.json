@@ -22,6 +22,7 @@
   "CanDelete": false,
   "CanDownload": true,
   "ChannelId": null,
+  "Chapters": [],
   "DateCreated": "\u003cdate\u003e",
   "DisplayPreferencesId": "\u003cid:Music/Pink Floyd/The Wall/01.flac\u003e",
   "EnableMediaSourceDisplay": true,

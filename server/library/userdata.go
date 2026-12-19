@@ -176,6 +176,27 @@ func userDataDto(it *Item, d *UserItemData) model.UserItemDataDto {
 // RecursiveItemCount is requested, itemDto.RecursiveItemCount.
 func UserDataDto(it *Item, d *UserItemData, itemDto *model.BaseItemDto, u *jf.User, opts model.DtoOptions) (*model.UserItemDataDto, error) {
 	dto := userDataDto(it, d)
+	// VersionResumeData.ApplyTo: keep the offset on its owning file.
+	if u != nil && len(it.Data.LocalAlternateVersions)+len(it.Data.LinkedAlternateVersions) > 0 {
+		var row userDataRow
+		found, err := jf.QueryOne(&row, `SELECT ud.LastPlayedDate,ud.Played,ud.PlaybackPositionTicks FROM UserData ud
+ JOIN BaseItems v ON v.Id=ud.ItemId WHERE v.PrimaryVersionId=? AND ud.UserId=?
+ AND (ud.Played=1 OR ud.PlaybackPositionTicks>0) ORDER BY ud.LastPlayedDate DESC LIMIT 1`, it.ID, u.ID)
+		if err != nil {
+			return nil, err
+		}
+		if found {
+			latest := row.toData()
+			if d.LastPlayedDate == nil || latest.LastPlayedDate != nil && latest.LastPlayedDate.After(*d.LastPlayedDate) {
+				dto.Played = dto.Played || latest.Played
+				dto.LastPlayedDate = model.DatePtr(latest.LastPlayedDate)
+				if latest.Played && latest.PlaybackPositionTicks == 0 {
+					dto.PlaybackPositionTicks = 0
+					dto.PlayedPercentage = nil
+				}
+			}
+		}
+	}
 	if !it.IsFolder || !supportsUserDataFromChildren(it) {
 		return &dto, nil
 	}

@@ -1,5 +1,38 @@
 # Changelog
 
+## Unreleased
+
+- Scan All Libraries now shows that a scan is running as soon as the server queues it, even for scans that finish in one batch.
+
+## 0.2.0
+
+- Automatically generate My Media library covers from artwork in each library. Uploaded covers take priority.
+- Upgrade the server API target and bundled Jellyfin Web to 12.4. The server reports 12.4.0.
+- Legacy authorization is disabled on upgrade. Older clients that send `api_key` or Emby headers may need an update or an administrator to enable legacy authorization again.
+- Filter by audio and subtitle language, see collections on item pages, and insert tracks at a chosen playlist position. TMDb refreshes now retain the original language of movies and shows.
+- Browse people by library and name, filter and sort dashboard activity, and sign out multiple devices together.
+- Recalculate parental ratings on upgrade with updated country rules, including minimum ages and multiple ratings separated by a slash.
+- Read EPUB and comic metadata and covers, PDF page counts, and audiobook chapters. Refresh existing books to pick up metadata.
+- Group alternate files for the same episode after scanning. Resume the version you were watching and keep tracks specific to that file.
+- Load large playlists and collections in pages and preserve duplicate playlist entries during upgrade. Improve resume queries and library counts.
+- Keep library preferences and restrictions when renaming folders, revoke access for blocked devices, and respect forced-only subtitle settings.
+- Optionally enable ListenBrainz recommendations for artists in a music library. This sends a MusicBrainz artist ID and requires internet providers to be enabled.
+- Watch together using SyncPlay groups, shared queues, pause, seek and synchronized starts. Switching accounts clears group membership on that device.
+- Add local M3U playlists and XMLTV guides for Live TV. Authorized players open HTTP or HTTPS channels directly. Only use stream URLs you can share with viewers.
+- Enable trickplay in a video library for on-demand seek previews using the host's FFmpeg.
+
+## 0.1.13
+
+- Show a spinner while Firefox switches to H.264, stop the previous audio conversion and allow up to 30 seconds of video to buffer ahead during playback.
+
+## 0.1.12
+
+- In Firefox, retry a stalled HEVC seek in H.264 at the same position. Keep HEVC when the browser buffers the requested video normally.
+
+## 0.1.11
+
+- Fix the black screen and persistent loading spinner when Jellyfin Web starts HLS playback or resumes a movie.
+
 ## 0.1.10
 
 - Load cast and crew in batches on item pages. Fetch smaller TMDb portraits, posters and backdrops when they fit the requested size, and skip unnecessary image conversions.

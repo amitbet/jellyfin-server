@@ -297,3 +297,54 @@ func TestIsolatedReadNetworkPolicy(t *testing.T) {
 		t.Fatalf("policy not refreshed: %+v %v", r, err)
 	}
 }
+
+func TestLegacyAuthorizationMigration(t *testing.T) {
+	startDB(t)
+	if ServerConfig().EnableLegacyAuthorization {
+		t.Fatal("legacy auth enabled by default")
+	}
+	if err := writeConfigRow("system", `{"EnableLegacyAuthorization":true,"ServerName":"existing"}`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Exec("DELETE FROM _migrations WHERE name='1200_disable_legacy_authorization'"); err != nil {
+		t.Fatal(err)
+	}
+	restart := func() *ServerConfiguration {
+		if err := OnStart(&wasmserver.HookContext{}); err != nil {
+			t.Fatal(err)
+		}
+		return ServerConfig()
+	}
+	cfg := restart()
+	if cfg.EnableLegacyAuthorization || cfg.ServerName != "existing" {
+		t.Fatal("migration did not preserve server settings or disable legacy auth")
+	}
+	cfg.EnableLegacyAuthorization = true
+	if err := SaveServerConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if !restart().EnableLegacyAuthorization {
+		t.Fatal("migration overrode later administrator choice")
+	}
+}
+
+func TestRevokeDeviceOnPolicyChange(t *testing.T) {
+	startDB(t)
+	user, err := CreateUser("limited")
+	if err != nil {
+		t.Fatal(err)
+	}
+	device, err := CreateDevice(user.ID, "Web", "12.4.0", "Browser", "blocked")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pol := user.Policy
+	pol.EnableAllDevices = false
+	pol.EnabledDevices = []string{"allowed"}
+	if err := UpdateUserPolicy(user, pol); err != nil {
+		t.Fatal(err)
+	}
+	if d, err := DeviceByToken(device.AccessToken); err != nil || d != nil {
+		t.Fatalf("device still authorized: %v %v", d != nil, err)
+	}
+}

@@ -51,7 +51,7 @@ func TestOrderByLanguage(t *testing.T) {
 	}
 }
 
-const movieJSON = `{"id":27205,"title":"Inception","original_title":"Inception","overview":"A thief.\n\nDreams.","tagline":"Your mind","imdb_id":"tt1375666",
+const movieJSON = `{"id":27205,"title":"Inception","original_title":"Inception","original_language":"en","overview":"A thief.\n\nDreams.","tagline":"Your mind","imdb_id":"tt1375666",
 "release_date":"2010-07-15","vote_average":8.369,"genres":[{"id":1,"name":"Action"},{"id":2,"name":"Science Fiction"}],
 "production_companies":[{"id":1,"name":"Legendary"}],"production_countries":[{"name":"United States of America"}],
 "belongs_to_collection":null,
@@ -88,7 +88,7 @@ func TestMovieMetadata(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !res.HasMetadata || res.Name != "Inception" || res.Overview != "A thief.\nDreams." || res.OfficialRating != "PG-13" ||
+	if !res.HasMetadata || res.OriginalLanguage != "en" || res.Name != "Inception" || res.Overview != "A thief.\nDreams." || res.OfficialRating != "PG-13" ||
 		res.ProviderIDs["Tmdb"] != "27205" || res.ProviderIDs["Imdb"] != "tt1375666" || *res.ProductionYear != 2010 {
 		t.Errorf("result %+v", res)
 	}
@@ -121,5 +121,20 @@ func TestRateLimit(t *testing.T) {
 	rl, ok := err.(*ErrRateLimited)
 	if !ok || rl.RetryAfter.Seconds() != 7 {
 		t.Errorf("err %v", err)
+	}
+}
+
+func TestSeriesOriginalLanguage(t *testing.T) {
+	previous := Requester
+	t.Cleanup(func() { Requester = previous })
+	Requester = func(string) (int, []byte, map[string]string, error) {
+		return 200, []byte(`{"id":42,"name":"Example","original_language":"fr"}`), nil, nil
+	}
+	result, err := NewClient(DefaultConfig).GetMetadata(LookupInfo{Kind: "Series", ProviderIDs: map[string]string{"Tmdb": "42"}, Language: "en-US"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.OriginalLanguage != "fr" {
+		t.Fatalf("original language: %q", result.OriginalLanguage)
 	}
 }

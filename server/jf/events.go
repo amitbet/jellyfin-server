@@ -87,7 +87,7 @@ func Publish(ev Event) error {
 		return err
 	}
 	all := len(ev.SessionIDs) == 0 && len(ev.UserIDs) == 0 && ev.DeviceID == "" && !ev.Admins
-	targets := map[string]bool{}
+	targets := map[string]string{}
 	var admins map[string]bool
 	if ev.Admins {
 		admins = map[string]bool{}
@@ -118,13 +118,13 @@ func Publish(ev Event) error {
 			match = true
 		}
 		if match {
-			targets[s.ID] = true
+			targets[s.ID] = s.UserID
 		}
 	}
 	text := encodeMessage(ev.Type, ev.Data)
 	done := map[string]bool{}
 	for _, c := range conns { // newest first
-		if c.SessionID == "" || !targets[c.SessionID] || done[c.SessionID] {
+		if uid, ok := targets[c.SessionID]; c.SessionID == "" || !ok || uid != c.UserID || done[c.SessionID] {
 			continue
 		}
 		done[c.SessionID] = true

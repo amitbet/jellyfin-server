@@ -68,7 +68,7 @@ const device = `smoke-${Date.now()}`;
 let token = "";
 let userId = "";
 const header = () =>
-  `MediaBrowser Client="Smoke", Device="Node", DeviceId="${device}", Version="10.11.11"` + (token ? `, Token="${token}"` : "");
+  `MediaBrowser Client="Smoke", Device="Node", DeviceId="${device}", Version="12.4.0"` + (token ? `, Token="${token}"` : "");
 
 async function request(method, path, { body, headers = {}, expect = [200] } = {}) {
   const res = await fetch(base + path, {
@@ -108,6 +108,7 @@ async function waitUp() {
 
 async function core() {
   const pub = await call("GET", "/System/Info/Public");
+  if (pub.Version !== "12.4.0") throw new Error(`Unexpected server version ${pub.Version}`);
   if (!pub.StartupWizardCompleted) {
     await call("GET", "/Startup/User");
     await call("POST", "/Startup/Configuration", { UICulture: "en-US", MetadataCountryCode: "US", PreferredMetadataLanguage: "en" }, 204);
@@ -130,7 +131,7 @@ async function core() {
   await call("GET", "/ScheduledTasks");
   await call("GET", "/Environment/Drives");
 
-  const ws = new WebSocket(`${base.replace("http", "ws")}/socket?api_key=${token}&deviceId=${device}`);
+  const ws = new WebSocket(`${base.replace("http", "ws")}/socket?ApiKey=${token}&deviceId=${device}`);
   try {
     await new Promise((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error("no ForceKeepAlive within 5s")), 5000);
@@ -150,7 +151,11 @@ async function core() {
   } finally {
     ws.close();
   }
-  if (web) await request("GET", "/web/");
+  if (web) {
+    await request("GET", "/web/");
+    const { buf } = await request("GET", "/web/main.jellyfin.bundle.js");
+    check(buf.includes(pub.Version), "web bundle matches the server version");
+  }
 }
 
 // Library folders under --media: Movies → movies, TV/Shows/Series → tvshows.
@@ -170,7 +175,7 @@ async function library() {
   for (const lib of libs) {
     const q = new URLSearchParams({ name: lib.name, collectionType: lib.type, refreshLibrary: "true" });
     q.append("paths", lib.path);
-    await call("POST", `/Library/VirtualFolders?${q}`, { LibraryOptions: { EnableRealtimeMonitor: false } }, 204);
+    await call("POST", `/Library/VirtualFolders?${q}`, { LibraryOptions: { EnableRealtimeMonitor: false, EnableTrickplayImageExtraction: true } }, 204);
   }
   // Wait for the scan: VirtualFolders RefreshStatus goes back to Idle and
   // the library has items.
@@ -194,12 +199,21 @@ async function library() {
 
   const items = await call(
     "GET",
-    `/Items?userId=${userId}&recursive=true&includeItemTypes=Movie,Episode&fields=MediaSources,Path&sortBy=SortName`,
+    `/Items?userId=${userId}&recursive=true&includeItemTypes=Movie,Episode&fields=MediaSources,Path,Trickplay&sortBy=SortName`,
   );
   check(items.TotalRecordCount > 0 && items.Items.length > 0, "Items returns videos");
   for (const it of items.Items) {
     const mediaSources = it.MediaSources ?? [];
     check(mediaSources.length > 0 && mediaSources[0].MediaStreams?.length > 0, `${it.Type} "${it.Name}" has media streams`);
+  }
+  const preview = items.Items.find(it => it.Trickplay?.[it.Id]);
+  if (preview) {
+    const width = Object.keys(preview.Trickplay[preview.Id])[0];
+    const root = `/Videos/${preview.Id}/Trickplay/${width}`;
+    const tiles = await request("GET", `${root}/tiles.m3u8`);
+    check(tiles.buf.includes("#EXT-X-TILES:") && tiles.buf.includes("0.jpg?"), "trickplay playlist");
+    const frame = await request("GET", `${root}/0.jpg`);
+    check(frame.buf[0] === 0xff && frame.buf[1] === 0xd8, "trickplay JPEG");
   }
   await call("GET", `/Items/${items.Items[0].Id}?userId=${userId}`);
   await call("GET", `/Users/${userId}/Items/Latest?limit=16`);

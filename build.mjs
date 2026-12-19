@@ -1,6 +1,6 @@
 // Builds the DynApp server package into content/:
 //   server.wasm   the Go guest (GOOS=wasip1 GOARCH=wasm, c-shared reactor)
-//   web.zip       jellyfin-web 10.11.11 from the pinned upstream portable build
+//   web.zip       jellyfin-web 12.4 from the pinned upstream portable build
 //   icon.svg, version.json, LICENSE, THIRD_PARTY_NOTICES.txt, VERSION_NOTES.txt
 //
 //   node build.mjs           build
@@ -10,6 +10,7 @@
 //
 // Standalone: needs only Node 22+, Go and tar. The Go SDK comes from the
 // go.mod `replace` path, which must exist.
+import { repairHlsWorker } from "./scripts/hls-worker.mjs";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
@@ -25,9 +26,9 @@ const content = join(root, "content");
 const args = new Set(process.argv.slice(2));
 
 const WEB = {
-  version: "10.11.11",
-  url: "https://repo.jellyfin.org/files/server/portable/stable/v10.11.11/any/jellyfin_10.11.11.tar.gz",
-  sha256: "6a4bb701015b369fb7ded997ee67ffd918858d61e4165c3721d90c697a71d650",
+  version: "12.4",
+  url: "https://repo.jellyfin.org/files/server/portable/stable/v12.4/any/jellyfin_12.4.tar.gz",
+  sha256: "b9009d5ef71191fabc20fd5bca73ae49ff9388d777c2b8fa372dd540abf7846c",
   dir: "jellyfin/jellyfin-web",
 };
 // Dyner accepts at most 32 MiB per published file and 20 MiB per publish
@@ -71,6 +72,7 @@ if (args.has("--web-only")) {
 }
 
 if (args.has("--test")) {
+  execFileSync(process.execPath, ["--test", "scripts/firefox-seek.test.mjs"], { cwd: root, stdio: "inherit" });
   go(["vet", "./..."]);
   go(["test", "./..."]);
 }
@@ -96,7 +98,10 @@ try {
   await cp(join(root, "public", "icon.svg"), join(content, "icon.svg"));
   await cp(join(root, "legal", "GPL-2.0.txt"), join(content, "LICENSE"));
   await writeFile(join(content, "version.json"), `${JSON.stringify({ version: app.version }, null, 2)}\n`);
-  await writeFile(join(content, "THIRD_PARTY_NOTICES.txt"), await notices());
+  const inventory = await notices();
+  // dynapp legal replaces the content notice, so keep its input separate.
+  await writeFile(join(root, "legal", "DEPENDENCIES.generated.txt"), inventory);
+  await writeFile(join(content, "THIRD_PARTY_NOTICES.txt"), inventory);
   await writeFile(join(content, "VERSION_NOTES.txt"), await versionNotes());
   console.log(`Built ${app.name} ${app.version} into content/`);
 } finally {
@@ -108,7 +113,7 @@ try {
 async function webZip() {
   const cache = join(tmpdir(), "dynapp-jellyfin-server-cache");
   await mkdir(cache, { recursive: true });
-  const zipPath = join(cache, `jellyfin-web-${WEB.version}-${WEB.sha256.slice(0, 12)}-nocjk.zip`);
+  const zipPath = join(cache, `jellyfin-web-${WEB.version}-${WEB.sha256.slice(0, 12)}-nocjk-worker4.zip`);
   if (existsSync(zipPath)) {
     await checkWebZipSize(zipPath);
     return zipPath;
@@ -141,6 +146,7 @@ async function webZip() {
       }
       entries.push({ name, data: await readFile(file) });
     }
+    repairHlsWorker(entries);
     const tmp = `${zipPath}.part`;
     await writeFile(tmp, zip(entries));
     await checkWebZipSize(tmp);
@@ -237,9 +243,11 @@ async function notices() {
     "Both are licensed under the GNU General Public License, version 2 (see LICENSE).",
     "",
     "Corresponding source:",
-    "  - Jellyfin server 10.11.11 (ported): https://github.com/jellyfin/jellyfin/tree/v10.11.11",
-    "  - jellyfin-web 10.11.11 (web.zip): https://github.com/jellyfin/jellyfin-web/tree/v10.11.11",
-    "    unmodified, except that the CJK Noto Sans font subsets (noto-sans-{jp,kr,sc,tc,hk}-*.woff2)",
+    "  - Jellyfin server 12.4 (ported): https://github.com/jellyfin/jellyfin/tree/v12.4",
+    "  - jellyfin-web 12.4 (web.zip): https://github.com/jellyfin/jellyfin-web/tree/v12.4",
+    "    HLS worker bootstrap and asset URLs repaired in scripts/hls-worker.mjs.",
+    "    Firefox seek recovery added in scripts/firefox-seek.mjs.",
+    "    The CJK Noto Sans font subsets (noto-sans-{jp,kr,sc,tc,hk}-*.woff2)",
     "    are left out to fit the package size limit; browsers use system fonts for CJK text.",
     `    built from ${WEB.url}`,
     `    sha256 ${WEB.sha256}`,

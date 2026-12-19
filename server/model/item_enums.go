@@ -158,7 +158,7 @@ var MetadataFields = []string{"Cast", "Genres", "ProductionLocations", "Studios"
 var ExtraTypes = []string{"Unknown", "Clip", "Trailer", "BehindTheScenes", "DeletedScene", "Interview", "Scene", "Sample", "ThemeSong", "ThemeVideo", "Featurette", "Short"}
 
 // PersonKind values.
-var PersonKinds = []string{"Unknown", "Actor", "Director", "Composer", "Writer", "GuestStar", "Producer", "Conductor", "Lyricist", "Arranger", "Engineer", "Mixer", "Remixer", "Creator", "Artist", "AlbumArtist", "Author", "Illustrator", "Penciller", "Inker", "Colorist", "Letterer", "CoverArtist", "Editor", "Translator"}
+var PersonKinds = []string{"Unknown", "Actor", "Director", "Composer", "Writer", "GuestStar", "Producer", "Conductor", "Lyricist", "Arranger", "Engineer", "Mixer", "Remixer", "Creator", "Artist", "AlbumArtist", "Author", "Illustrator", "Narrator", "Penciller", "Inker", "Colorist", "Letterer", "CoverArtist", "Editor", "Translator"}
 
 // TrailerType values (index+1 = stored integer).
 var TrailerTypes = []string{"ComingSoonToTheaters", "ComingSoonToDvd", "ComingSoonToStreaming", "Archive", "LocalTrailer"}

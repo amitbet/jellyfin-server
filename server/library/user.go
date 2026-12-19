@@ -59,6 +59,9 @@ func isVisible(it *Item, u *jf.User, skipAllowedTags bool) bool {
 	if u == nil || it == nil {
 		return it != nil
 	}
+	if it.Kind == model.KindLiveTvChannel && (!u.Policy.EnableLiveTvAccess || !u.Policy.EnableMediaPlayback) {
+		return false
+	}
 	if it.Kind == model.KindCollectionFolder {
 		if len(u.Policy.BlockedMediaFolders) > 0 {
 			if slices.Contains(u.Policy.BlockedMediaFolders, it.ID) {
@@ -343,17 +346,8 @@ func (v *Visibility) Visible(it *Item) bool {
 // boxSetLibrariesVisible is BoxSet.IsVisible's library check: a box set
 // with members shows only when one member's library is visible to the user.
 func (v *Visibility) boxSetLibrariesVisible(it *Item) bool {
-	var ids []string
-	for _, l := range it.Data.LinkedChildren {
-		if id := NormalizeID(l.ItemId); id != "" {
-			ids = append(ids, id)
-		}
-	}
-	if len(ids) == 0 {
-		return true
-	}
-	tops, err := topParentsOf(ids)
-	if err != nil {
+	var tops []struct{ TopParentId string }
+	if err := jf.QueryRows(&tops, `SELECT DISTINCT b.TopParentId FROM LinkedChildren l JOIN BaseItems b ON b.Id=l.ItemId WHERE l.ParentId=? AND b.TopParentId<>''`, it.ID); err != nil {
 		return false
 	}
 	if len(tops) == 0 {
@@ -363,29 +357,11 @@ func (v *Visibility) boxSetLibrariesVisible(it *Item) bool {
 		return false
 	}
 	for _, t := range tops {
-		if slices.Contains(v.tops, t) {
+		if slices.Contains(v.tops, t.TopParentId) {
 			return true
 		}
 	}
 	return false
-}
-
-func topParentsOf(ids []string) ([]string, error) {
-	var out []string
-	for start := 0; start < len(ids); start += 500 {
-		chunk := ids[start:min(start+500, len(ids))]
-		ph, args := inList(chunk)
-		var rows []struct{ TopParentId *string }
-		if err := jf.QueryRows(&rows, `SELECT DISTINCT TopParentId FROM BaseItems WHERE Id IN (`+ph+`) AND TopParentId IS NOT NULL AND TopParentId <> ''`, args...); err != nil {
-			return nil, err
-		}
-		for _, r := range rows {
-			if r.TopParentId != nil && !slices.Contains(out, *r.TopParentId) {
-				out = append(out, *r.TopParentId)
-			}
-		}
-	}
-	return out, nil
 }
 
 // UserTopParentIDs returns the physical folder ids (TopParentId values) of

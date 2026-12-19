@@ -10,6 +10,128 @@ the behavior with the linked Go implementation and check the cases listed
 here. If upstream solves the same problem, record which local workaround
 can be retired and what still depends on the host.
 
+## Unreleased
+
+- **Scan All Libraries** — [RequestScan](../server/library/scan/scan.go)
+  records RefreshMediaLibraryTask progress when it queues work. Jellyfin Web
+  refetches ScheduledTasks immediately, before the isolated DynApp worker
+  may start. A single batch could previously finish without reporting Running.
+  [TestScanAllLibrariesTask](../server/library/scan/scan_test.go) checks the
+  empty case, initial progress, discovery in two libraries and completion.
+
+## 0.2.0
+
+### Jellyfin v12.4 baseline
+
+- **Browser playback** — Retain the 0.1.11–0.1.13 Firefox and worker fixes
+  with the v12.4 portable player. Update the [player attachment match](../scripts/hls-worker.mjs)
+  for its new webpack binding and invalidate the old package cache.
+  Run `npm test` for seek recovery and the worker initialization check
+  during a fresh web build.
+
+The following ports use [v12.4](https://github.com/jellyfin/jellyfin/tree/83d0d0e7f76e23e2e085c8ff67d28b772d35967d) as their reference.
+
+- **Library artwork** — Port CollectionFolderImageProvider and StripCollageBuilder
+  in the [library artwork job](../server/media/libraryart.go). Use one backdrop
+  or a cover from the library, darken it and center the library name on a
+  960×540 Primary image. The job backfills existing libraries, rotates generated
+  covers after seven days and preserves uploaded images. Use local artwork,
+  blobs or bounded TMDb previews, with album art as a fallback for music
+  libraries that lack artist artwork. Store JPEGs in the host blob store.
+  The web label displays names the guest's bundled font cannot render.
+  Run TestLibraryArtwork for library scoping, the DTO and image route,
+  backdrop selection, rotation and custom image preservation.
+- **SyncPlay** — [SyncPlayManager and Group](../server/api/syncplay.go)
+  store session membership and deadlines in SQLite for the isolated job
+  worker. [PlayQueueManager and GroupStates](../server/api/syncqueue.go)
+  coordinate WebSocket commands, queue edits, buffering, drift correction
+  and the 30-second wait timeout (v12.4, #17938). Limit queues to 1,000
+  entries to bound guest memory. [Session updates](../server/jf/sessions.go)
+  prevent membership passing to a new account on the same device. Run
+  [TestSyncPlaySessions, TestSyncPlayQueueEdits and TestSyncPlayTimeoutAndAccountSwitch](../server/app/syncplay_test.go).
+- **Live TV** — [M3UTunerHost and XmlTvListingsProvider](../server/library/livetv_import.go)
+  import approved local files up to 8 MiB each. [LiveTvController](../server/library/api_livetv.go)
+  serves programme listings and checks current ratings before handing out a
+  channel URL. The host lacks network tuner and recording facilities, so
+  authorized clients open HTTP(S) streams directly. Verify provider removal,
+  invalid import rollback and blocked playback in [TestLiveTVGuideAndAccess](../server/app/livetv_test.go).
+- **Trickplay** — [TrickplayManager and TrickplayController](../server/media/trickplay.go)
+  publish visible video versions and image playlists through
+  [DynamicHlsHelper](../server/media/hls.go). Use one JPEG per tile because
+  the host extracts one frame per call and media folders are read-only.
+  Limit widths to 1,280 pixels and playlists to 20,000 frames. Run the
+  [smoke test](../scripts/smoke.mjs) with local video and verify both
+  the trickplay playlist and JPEG checks appear.
+- **Parental ratings** — Use the v12.4 [rating tables](../server/jf/locdata/Ratings)
+  and [LocalizationManager](../server/jf/localization.go) to interpret country
+  prefixes, minimum ages and slash-separated ratings. [MigrateRatingLevels](../server/library/schema.go)
+  updates existing scores while retaining custom overrides and inherited values
+  on unrated descendants. Check TestRatingScore and TestRatingLevelsUpgrade.
+- **Books and audio** — [Book scanning](../server/library/scan/books.go) and
+  [metadata](../server/library/scan/book_metadata.go) port EpubProvider,
+  ComicProvider and ProbeProvider. Read OPF, ComicInfo and ComicBookInfo,
+  embedded art and PDF page counts through read-only host files. Bound reads
+  and store covers in blobs. Large or encrypted archives may lack metadata.
+  [Probe normalization](../server/metadata/probing/normalizer.go) retains
+  audiobook chapters. Run TestBookNames and TestBookScan. Building the
+  sevenzip decoder requires Go 1.25.
+- **Versions** — [Episode grouping](../server/naming/video.go) and
+  [scan reconciliation](../server/library/scan/scan.go) keep alternate
+  episodes as independent files. [Playback](../server/library/api_playstate.go)
+  and [resume queries](../server/library/query.go) track the selected version
+  while presenting one episode. Check TestEpisodeVersions and TestVersionProgress.
+- **Playlist and collection storage** — [LinkedChildren](../server/library/links.go)
+  migrates Playlist and BoxSet JSON to ordered SQLite rows, preserving duplicate
+  entry IDs. Page unrestricted requests in SQL and check restricted visibility
+  before paging. [Indexes](../server/library/schema.go) support resume and
+  library browsing. Run TestLinkedChildrenUpgrade, TestQueriesStayUnderHostRowLimit
+  and TestLibraryStructureAndCollections against the host row cap.
+- **Similar artists** — [SimilarItemsManager and ListenBrainzLabsClient](../server/library/similarity.go)
+  use a per-library opt-in, visible tracks and a 24-hour SQLite cache. The host
+  allowlist includes only the Labs similar-artists endpoint for this provider.
+  TestArtistSimilarityOptIn uses a stub to check consent and caching.
+- **Account and playback fixes** — Preserve access lists and view preferences
+  in [library renames](../server/library/folders.go), enforce device policy
+  in [authentication](../server/jf/auth.go), and prioritize OnlyForced in
+  [stream selection](../server/media/sources.go). Run TestRenameKeepsPreferences,
+  TestRevokeDeviceOnPolicyChange and TestForcedSubtitlesOverrideRemembered.
+
+- **Server and web** — Move from v10.11.11 to [v12.4](https://github.com/jellyfin/jellyfin/tree/83d0d0e7f76e23e2e085c8ff67d28b772d35967d).
+  [System info](../server/jf/config.go) follows SharedVersion.cs (12.4.0).
+  The [build](../build.mjs) pins the matching portable archive. Run
+  `npm test` and [smoke](../scripts/smoke.mjs) with the extracted web folder.
+  Keep the Go SQLite schema, DynApp media pipeline and [host limits](../README.md#limits).
+  Older route aliases remain available for existing clients.
+- **Authorization** — Port DisableLegacyAuthorization from v12.4 as a
+  [one-time migration](../server/jf/config.go). TestLegacyAuthorizationMigration
+  checks that later admin choices survive a restart. TestCoreFlow checks
+  modern and legacy query keys.
+- **Library** — Port LibraryController.GetItemCollections, FilterController,
+  ItemsController and PlaylistManager changes from v12.4. Check
+  TestLibraryStructureAndCollections, TestQueries and TestStreamLanguageFilters
+  for [visible collections](../server/library/api_library.go), [people](../server/library/api_byname.go),
+  [playlist positions](../server/library/api_collections.go), and
+  [stream filters](../server/library/query.go) including series and unknown languages.
+  TmdbMovieProvider and TmdbSeriesProvider supply OriginalLanguage through
+  [TMDb](../server/metadata/tmdb/providers.go) and [BaseItemDto](../server/library/dto.go).
+  Check TestMovieMetadata and TestSeriesOriginalLanguage.
+- **Dashboard** — Match v12.4 ActivityManager filtering and sorting in the
+  [activity log](../server/jf/activity.go). [DevicesController](../server/api/devices.go)
+  validates every requested ID before logout. TestCoreFlow covers paging
+  and invalid and valid device batches.
+
+## 0.1.13
+
+- **Firefox retry buffering** — The [Web retry](../scripts/firefox-seek.mjs) shows a spinner until playback resumes and increases the six-second buffer cap for that retry. The [HLS handler](../server/media/hls.go) releases the old audio job for the same device, item and session. Check a Firefox open-GOP resume and confirm the spinner clears on playing or cancellation and other sessions keep running.
+
+## 0.1.12
+
+- **Firefox HEVC resume** — Firefox can accept an open-GOP HEVC fragment without buffering the requested time. The [Web player hook](../scripts/firefox-seek.mjs) retries once with H.264 after a completed fragment leaves the target unplayable. Check startup, seek and resume in Firefox with open and closed GOPs. Only stalled seeks should switch codecs. Remove this workaround when upstream handles the empty buffer.
+
+## 0.1.11
+
+- **Web HLS startup** — The 10.11.11 portable web bundle loses its webpack module binding inside the hls.js Blob worker. The [packaging repair](../scripts/hls-worker.mjs) restores the binding and updates the chunk and runtime URLs. Building a fresh web archive checks the worker init reply in an isolated scope. On an upstream update, remove the repair if the unmodified worker passes this check. The server API is unchanged.
+
 ## 0.1.10
 
 - **Item details and artwork** — `DtoService.AttachPeople`, `ImageProcessor`.

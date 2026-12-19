@@ -215,7 +215,7 @@ func QueryItemValues(q *model.InternalItemsQuery, valueTypes []int, returnKind s
 		UserID: q.UserID, IsPlayed: q.IsPlayed, IsFavorite: q.IsFavorite, IsFavoriteOrLiked: q.IsFavoriteOrLiked, IsLiked: q.IsLiked,
 		IsLocked: q.IsLocked, NameLessThan: q.NameLessThan, NameStartsWith: q.NameStartsWith, NameStartsWithOrGreater: q.NameStartsWithOrGreater,
 		Tags: q.Tags, OfficialRatings: q.OfficialRatings, StudioIds: q.StudioIds, GenreIds: q.GenreIds, Genres: q.Genres,
-		Years: q.Years, NameContains: q.NameContains, SearchTerm: q.SearchTerm, ExcludeItemIds: q.ExcludeItemIds,
+		Years: q.Years, NameContains: q.NameContains, SearchTerm: q.SearchTerm, ExcludeItemIds: q.ExcludeItemIds, ImageTypes: q.ImageTypes,
 	}
 	ob := &sqlb{}
 	ob.add("b.Type = ?", TypeName(returnKind))

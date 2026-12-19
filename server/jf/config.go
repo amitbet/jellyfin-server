@@ -13,7 +13,7 @@
 //	jf.SaveNamedConfig(key string, value any) error
 //	jf.SystemID() string                        stable server id ("N" format)
 //	jf.ServerName() string                      friendly name
-//	jf.Version                                  "10.11.11"
+//	jf.Version                                  "12.4.0"
 //	jf.OnConfigChanged(fn func(key string))     "" = main configuration
 package jf
 
@@ -24,7 +24,7 @@ import (
 )
 
 // Version is the Jellyfin server version this port implements.
-const Version = "10.11.11"
+const Version = "12.4.0"
 
 // ProductName is the server product name (SystemInfo.ProductName).
 const ProductName = "Jellyfin Server"
@@ -200,7 +200,6 @@ func DefaultServerConfig() *ServerConfiguration {
 		},
 		TrickplayOptions: TrickplayOptions{ScanBehavior: "NonBlocking", ProcessPriority: "BelowNormal", Interval: 10000,
 			WidthResolutions: []int{320}, TileWidth: 10, TileHeight: 10, Qscale: 4, JpegQuality: 90, ProcessThreads: 1},
-		EnableLegacyAuthorization: true,
 	}
 }
 
@@ -244,6 +243,8 @@ func NamedConfigKeys() []string {
 
 func init() {
 	AddMigration("0001_core_config", `CREATE TABLE IF NOT EXISTS _Config (Key TEXT PRIMARY KEY, Value TEXT NOT NULL)`)
+	// Jellyfin.Server/Migrations/Routines/20260531160000_DisableLegacyAuthorization.cs
+	AddMigration("1200_disable_legacy_authorization", `UPDATE _Config SET Value = json_set(Value, '$.EnableLegacyAuthorization', json('false')) WHERE Key = 'system' AND json_valid(Value)`)
 }
 
 var (

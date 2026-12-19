@@ -334,16 +334,8 @@ func TestDtoGoldens(t *testing.T) {
 	}
 	e.ids["view:Movies"] = cf
 	e.ids["view:Music"] = music
-	for k, v := range e.ids {
-		if strings.HasPrefix(k, "view:") {
-			continue
-		}
-		_ = v
-	}
-	// CollectionFolder ChildCount is random in Jellyfin; drop it.
 	var cfDto map[string]any
 	raw := c.json("GET", "/Items/"+cf, nil, 200, &cfDto)
-	raw = []byte(regexp.MustCompile(`"ChildCount":\d+,`).ReplaceAllString(string(raw), ""))
 	golden(t, "collectionfolder", normalize(t, raw, e))
 
 	for _, g := range []struct{ name, key string }{
@@ -362,8 +354,32 @@ func TestDtoGoldens(t *testing.T) {
 	golden(t, "items_page", normalize(t, raw, e))
 
 	raw = c.json("GET", "/UserViews?userId="+e.userID, nil, 200, nil)
-	raw = []byte(regexp.MustCompile(`"ChildCount":\d+,`).ReplaceAllString(string(raw), ""))
 	golden(t, "userviews", normalize(t, raw, e))
+}
+
+func TestStreamLanguageFilters(t *testing.T) {
+	e := setup(t)
+	for _, path := range []string{"Movies/Alien (1979)/Alien.mkv", "Shows/Firefly/Season 1/S01E01.mkv"} {
+		if err := library.SaveMediaStreams(e.ids[path], []model.MediaStream{{Type: model.StreamAudio, Language: "eng"}, {Index: 1, Type: model.StreamSubtitle}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, kind := range []string{"Movie", "Series"} {
+		var f model.QueryFilters
+		e.c.json("GET", "/Items/Filters2?includeItemTypes="+kind, nil, 200, &f)
+		if len(f.AudioLanguages) != 1 || f.AudioLanguages[0].Value != "eng" || len(f.SubtitleLanguages) != 1 || f.SubtitleLanguages[0].Value != "und" {
+			t.Fatalf("%s filters: %+v", kind, f)
+		}
+		if kind == "Movie" {
+			eq(t, "tags", f.Tags, []string{"classic"})
+		}
+	}
+	items := func(filter string) []string {
+		return names(t, e.c.json("GET", "/Items?recursive=true&includeItemTypes=Movie,Series&sortBy=SortName&"+filter, nil, 200, nil))
+	}
+	eq(t, "languages", items("audioLanguages=spa,eng&subtitleLanguages=und&hasSubtitles=true"), []string{"Alien", "Firefly"})
+	eq(t, "wrong type", items("subtitleLanguages=eng"), []string{})
+	eq(t, "no subtitles takes priority", items("subtitleLanguages=eng&hasSubtitles=false"), []string{"Blade Runner", "Cars", "The Thing"})
 }
 
 func TestQueries(t *testing.T) {
@@ -443,6 +459,7 @@ func TestQueries(t *testing.T) {
 	eq(t, "music genres", names(t, c.json("GET", "/MusicGenres?userId="+e.userID, nil, 200, nil)), []string{"Rock"})
 	eq(t, "studios endpoint", names(t, c.json("GET", "/Studios?userId="+e.userID, nil, 200, nil)), []string{"20th Century Fox"})
 	eq(t, "album artists", names(t, c.json("GET", "/Artists/AlbumArtists?userId="+e.userID, nil, 200, nil)), []string{"Pink Floyd"})
+	eq(t, "people page", names(t, c.json("GET", "/Persons?parentId="+library.CollectionFolderID("Movies")+"&startIndex=1&limit=1", nil, 200, nil)), []string{"Sigourney Weaver"})
 	eq(t, "persons", names(t, c.json("GET", "/Persons?userId="+e.userID, nil, 200, nil)), []string{"Ridley Scott", "Sigourney Weaver"})
 	eq(t, "years", names(t, c.json("GET", "/Years?IncludeItemTypes=Movie&SortBy=SortName&userId="+e.userID, nil, 200, nil)), []string{"1979", "1982", "2006"})
 	var filters model.QueryFiltersLegacy
@@ -551,6 +568,14 @@ func TestLibraryStructureAndCollections(t *testing.T) {
 	eq(t, "boxset after remove", names(t, c.json("GET", "/Items?ParentId="+created.Id+"&userId="+e.userID, nil, 200, nil)), []string{"Alien"})
 	eq(t, "boxsets", names(t, c.json("GET", "/Items?IncludeItemTypes=BoxSet&Recursive=true&userId="+e.userID, nil, 200, nil)), []string{"Favourites"})
 
+	eq(t, "membership", names(t, c.json("GET", "/Items/"+alien+"/Collections", nil, 200, nil)), []string{"Favourites"})
+	eq(t, "former member", names(t, c.json("GET", "/Items/"+cars+"/Collections", nil, 200, nil)), []string{})
+	c.json("POST", "/Collections?name=Classics&ids="+alien, nil, 200, nil)
+	var page model.QueryResult[model.BaseItemDto]
+	c.json("GET", "/Items/"+alien+"/Collections?startIndex=1&limit=1&fields=SortName", nil, 200, &page)
+	if page.TotalRecordCount != 2 || page.StartIndex != 1 || len(page.Items) != 1 || page.Items[0].Name != "Favourites" {
+		t.Fatalf("collections page: %+v", page)
+	}
 	var pl model.PlaylistCreationResult
 	c.json("POST", "/Playlists", map[string]any{"Name": "Watch", "Ids": []string{cars, alien}, "UserId": e.userID}, 200, &pl)
 	var items struct {
@@ -564,6 +589,8 @@ func TestLibraryStructureAndCollections(t *testing.T) {
 	eq(t, "moved", names(t, c.json("GET", "/Playlists/"+pl.Id+"/Items?userId="+e.userID, nil, 200, nil)), []string{"Alien", "Cars"})
 	c.json("DELETE", "/Playlists/"+pl.Id+"/Items?entryIds="+items.Items[0].PlaylistItemId, nil, 204, nil)
 	eq(t, "removed", names(t, c.json("GET", "/Playlists/"+pl.Id+"/Items?userId="+e.userID, nil, 200, nil)), []string{"Alien"})
+	c.json("POST", "/Playlists/"+pl.Id+"/Items?ids="+cars+"&position=0", nil, 204, nil)
+	eq(t, "inserted", names(t, c.json("GET", "/Playlists/"+pl.Id+"/Items", nil, 200, nil)), []string{"Cars", "Alien"})
 	var views struct{ Items []map[string]any }
 	c.json("GET", "/UserViews?userId="+e.userID, nil, 200, &views)
 	found := false
@@ -625,5 +652,177 @@ func TestSortNameAndIDs(t *testing.T) {
 	}
 	if library.CleanValue("Amélie") != "amelie" {
 		t.Errorf("clean value %q", library.CleanValue("Amélie"))
+	}
+}
+
+func TestLinkedChildrenUpgrade(t *testing.T) {
+	e := setup(t)
+	id := e.ids["Movies/Alien (1979)/Alien.mkv"]
+	var pl model.PlaylistCreationResult
+	e.c.json("POST", "/Playlists", map[string]any{"Name": "Legacy", "Ids": []string{}, "UserId": e.userID}, 200, &pl)
+	first, second := library.NewID(), library.NewID()
+	raw, err := json.Marshal([]library.LinkedChild{{ItemId: id, Type: "Manual", PlaylistItemId: first}, {ItemId: id, Type: "Manual", PlaylistItemId: second}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = jf.Exec("UPDATE BaseItems SET Data=json_set(Data,'$.LinkedChildren',json(?)) WHERE Id=?", string(raw), pl.Id); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		if _, err = jf.Exec("DELETE FROM _migrations WHERE name='1201_linked_children'"); err != nil {
+			t.Fatal(err)
+		}
+		if err = jf.OnStart(&wasmserver.HookContext{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var page model.QueryResult[model.BaseItemDto]
+	url := "/Playlists/" + pl.Id + "/Items"
+	e.c.json("GET", url+"?limit=1&startIndex=1", nil, 200, &page)
+	if page.TotalRecordCount != 2 || len(page.Items) != 1 || page.Items[0].PlaylistItemId != second {
+		t.Fatalf("migrated page: %+v", page)
+	}
+	e.c.json("DELETE", url+"?entryIds="+first, nil, 204, nil)
+	e.c.json("POST", url+"?position=0&ids="+id, nil, 204, nil)
+	e.c.json("GET", url, nil, 200, &page)
+	if len(page.Items) != 2 || page.Items[1].PlaylistItemId != second {
+		t.Fatal("entry identity lost on edit")
+	}
+	if err := library.DeleteItem(id); err != nil {
+		t.Fatal(err)
+	}
+	e.c.json("GET", url, nil, 200, &page)
+	if page.TotalRecordCount != 0 || len(page.Items) != 0 {
+		t.Fatal("deleted item still linked")
+	}
+}
+
+func TestVersionProgress(t *testing.T) {
+	e := setup(t)
+	primary, err := library.GetItem(e.ids["Shows/Firefly/Season 1/S01E01.mkv"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	alt := *primary
+	alt.ID = library.NewID()
+	alt.Path += ".alternate.mkv"
+	alt.Name = "Alternate"
+	alt.PrimaryVersionID = primary.ID
+	alt.PresentationUniqueKey = alt.ID
+	primary.Data.LocalAlternateVersions = []string{alt.Path}
+	if err := library.SaveItems([]*library.Item{primary, &alt}); err != nil {
+		t.Fatal(err)
+	}
+	body := map[string]any{"ItemId": primary.ID, "MediaSourceId": alt.ID, "PositionTicks": int64(6000000000)}
+	e.c.json("POST", "/Sessions/Playing", body, 204, nil)
+	e.c.json("POST", "/Sessions/Playing/Stopped", body, 204, nil)
+	d, err := library.GetUserData(e.userID, &alt)
+	if err != nil || d.PlaybackPositionTicks != 6000000000 {
+		t.Fatalf("alternate data: %+v %v", d, err)
+	}
+	d, err = library.GetUserData(e.userID, primary)
+	if err != nil || d.PlaybackPositionTicks != 0 {
+		t.Fatal("wrong version received position")
+	}
+	eq(t, "version resume", names(t, e.c.json("GET", "/UserItems/Resume?userId="+e.userID, nil, 200, nil)), []string{"Alternate"})
+}
+
+func TestArtistSimilarityOptIn(t *testing.T) {
+	e := setup(t)
+	const source = "87654321-0000-0000-0000-000000000001"
+	const target = "87654321-0000-0000-0000-000000000002"
+	song, err := library.GetItem(e.ids["Music/Pink Floyd/The Wall/01.flac"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	song.ProviderIDs = map[string]string{"MusicBrainzArtist": source}
+	other := *song
+	other.ID = library.NewID()
+	other.Name = "Other song"
+	other.Path += ".other.flac"
+	other.Artists = []string{"Other artist"}
+	other.ProviderIDs = map[string]string{"MusicBrainzArtist": target}
+	if err := library.SaveItems([]*library.Item{song, &other}); err != nil {
+		t.Fatal(err)
+	}
+	old := library.ListenBrainzRequest
+	t.Cleanup(func() { library.ListenBrainzRequest = old })
+	calls := 0
+	library.ListenBrainzRequest = func(id string) ([]byte, error) {
+		calls++
+		if id != source {
+			t.Errorf("artist ID %q", id)
+		}
+		return []byte(`[{"artist_mbid":"` + target + `","score":9}]`), nil
+	}
+	route := "/Artists/" + library.ByNameID(model.KindMusicArtist, "Pink Floyd") + "/Similar"
+	e.c.json("GET", route, nil, 200, nil)
+	if calls != 0 {
+		t.Fatal("contacted provider by default")
+	}
+	vf, err := library.GetVirtualFolder("Music")
+	if err != nil {
+		t.Fatal(err)
+	}
+	vf.LibraryOptions.EnableInternetProviders = false
+	vf.LibraryOptions.TypeOptions = []model.TypeOptions{{Type: model.KindMusicArtist, SimilarItemProviders: []string{"ListenBrainz"}}}
+	if err := library.UpdateLibraryOptions(vf.ID, vf.LibraryOptions); err != nil {
+		t.Fatal(err)
+	}
+	e.c.json("GET", route, nil, 200, nil)
+	if calls != 0 {
+		t.Fatal("contacted provider while internet providers disabled")
+	}
+	vf.LibraryOptions.EnableInternetProviders = true
+	if err := library.UpdateLibraryOptions(vf.ID, vf.LibraryOptions); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		eq(t, "similar artist", names(t, e.c.json("GET", route, nil, 200, nil)), []string{"Other artist"})
+	}
+	if calls != 1 {
+		t.Fatalf("provider requests: %d", calls)
+	}
+}
+
+func TestRenameKeepsPreferences(t *testing.T) {
+	e := setup(t)
+	u, err := jf.GetUser(e.userID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := library.CollectionFolderID("Music")
+	u.Configuration.OrderedViews = []string{old}
+	u.Policy.BlockedMediaFolders = []string{old}
+	if err := jf.SaveUser(u); err != nil {
+		t.Fatal(err)
+	}
+	if err := library.RenameVirtualFolder("Music", "Records", false); err != nil {
+		t.Fatal(err)
+	}
+	u, err = jf.GetUser(e.userID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{library.CollectionFolderID("Records")}
+	eq(t, "order", u.Configuration.OrderedViews, want)
+	eq(t, "block", u.Policy.BlockedMediaFolders, want)
+}
+
+func TestRatingLevelsUpgrade(t *testing.T) {
+	e := setup(t)
+	id := e.ids["Movies/Alien (1979)/Alien.mkv"]
+	if _, err := jf.Exec("UPDATE BaseItems SET OfficialRating='-12', CustomRating='NR / US:R', InheritedParentalRatingValue=0 WHERE Id=?", id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := jf.Exec("DELETE FROM _migrations WHERE name='1204_rating_levels'"); err != nil {
+		t.Fatal(err)
+	}
+	if err := jf.OnStart(&wasmserver.HookContext{}); err != nil {
+		t.Fatal(err)
+	}
+	it, err := library.GetItem(id)
+	if err != nil || it == nil || it.InheritedParentalRatingValue == nil || *it.InheritedParentalRatingValue != 17 {
+		t.Fatalf("upgraded rating: %+v %v", it, err)
 	}
 }

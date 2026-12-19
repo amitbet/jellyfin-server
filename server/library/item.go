@@ -177,6 +177,7 @@ type PlaylistShare struct {
 // ItemData holds the typed properties that BaseItemEntity has no column
 // for; stored as JSON in BaseItems.Data.
 type ItemData struct {
+	OriginalLanguage string `json:"OriginalLanguage,omitempty"`
 	// Video
 	VideoType               string        `json:"VideoType,omitempty"`
 	Video3DFormat           string        `json:"Video3DFormat,omitempty"`
@@ -202,10 +203,9 @@ type ItemData struct {
 	RemoteTrailers  []model.MediaUrl `json:"RemoteTrailers,omitempty"`
 	LocalTrailerIds []string         `json:"LocalTrailerIds,omitempty"`
 	// Folders
-	CollectionType    string        `json:"CollectionType,omitempty"`
-	PhysicalLocations []string      `json:"PhysicalLocationsList,omitempty"`
-	PhysicalFolderIds []string      `json:"PhysicalFolderIds,omitempty"`
-	LinkedChildren    []LinkedChild `json:"LinkedChildren,omitempty"`
+	CollectionType    string   `json:"CollectionType,omitempty"`
+	PhysicalLocations []string `json:"PhysicalLocationsList,omitempty"`
+	PhysicalFolderIds []string `json:"PhysicalFolderIds,omitempty"`
 	// Playlist
 	OwnerUserId       string          `json:"OwnerUserId,omitempty"`
 	Shares            []PlaylistShare `json:"Shares,omitempty"`
@@ -330,7 +330,7 @@ func IsVideoKind(kind string) bool {
 
 // HasMediaSources reports IHasMediaSources (Video, Audio, Book-less).
 func HasMediaSources(kind string) bool {
-	return IsVideoKind(kind) || kind == model.KindAudio || kind == model.KindAudioBook
+	return IsVideoKind(kind) || kind == model.KindAudio || kind == model.KindAudioBook || kind == model.KindLiveTvChannel
 }
 
 // IsItemByName reports IItemByName (Genre, MusicGenre, Studio, Person,

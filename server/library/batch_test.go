@@ -56,7 +56,7 @@ func TestQueriesStayUnderHostRowLimit(t *testing.T) {
 		t.Fatalf("page: %d items, total %d, first %v", len(r.Items), r.TotalRecordCount, r.Items[0])
 	}
 
-	// A 120-item playlist in list order (id batches) and sorted (json_each).
+	// A 120-item playlist in list order and sorted, both paged in SQL.
 	admin, err := jf.GetUser(library.NormalizeID(e.userID))
 	if err != nil || admin == nil {
 		t.Fatal(err)

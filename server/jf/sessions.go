@@ -276,6 +276,14 @@ func LogSessionActivity(appName, appVersion, deviceID, deviceName, remoteEndPoin
 	if err != nil {
 		return nil, err
 	}
+	// The same device may switch accounts. Never transfer a queue or
+	// group membership to the next account using that device.
+	if s != nil && s.UserID != "" && user != nil && s.UserID != user.ID {
+		if err := EndSession(id); err != nil {
+			return nil, err
+		}
+		s = nil
+	}
 	isNew := s == nil
 	if isNew {
 		s = &Session{ID: id, Client: appName, DeviceID: deviceID, ApplicationVersion: appVersion,

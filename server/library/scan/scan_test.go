@@ -467,3 +467,77 @@ func TestScanKeyframeHintsDoNotReprobe(t *testing.T) {
 		t.Fatalf("missing refresh probes=%d hints=%+v", probes, hints)
 	}
 }
+
+func TestEpisodeVersions(t *testing.T) {
+	e := setup(t)
+	tv := e.addLibrary("Shows", model.CollectionTvShows, "Shows")
+	dir := filepath.Join(tv, "Orbit", "Season 1")
+	for _, file := range []string{"Orbit S01E01 - 720p.mkv", "Orbit S01E01 - 1080p.mkv", "Orbit S01E02.mkv"} {
+		write(t, filepath.Join(dir, file), "")
+	}
+	e.runScan()
+	alt, err := library.FindByPath(filepath.Join(dir, "Orbit S01E01 - 720p.mkv"), nil)
+	if err != nil || alt == nil || alt.PrimaryVersionID == "" {
+		e.dump()
+		t.Fatalf("missing alternate %v %+v", err, alt)
+	}
+	primary, err := library.GetItem(alt.PrimaryVersionID)
+	if err != nil || primary == nil || len(primary.Data.LocalAlternateVersions) != 1 || primary.Data.LocalAlternateVersions[0] != alt.Path {
+		t.Fatalf("wrong primary %v %+v", err, primary)
+	}
+	q := model.NewQuery()
+	q.IncludeItemTypes = []string{model.KindEpisode}
+	_, n, err := library.QueryItems(q)
+	if err != nil || n != 2 {
+		t.Fatalf("listed %d episodes: %v", n, err)
+	}
+	if streams, err := library.GetMediaStreams(alt.ID); err != nil || len(streams) == 0 {
+		t.Fatalf("missing streams %v", err)
+	}
+	if err := os.Remove(primary.Path); err != nil {
+		t.Fatal(err)
+	}
+	e.runScan()
+	promoted, err := library.GetItem(alt.ID)
+	if err != nil || promoted == nil || promoted.PrimaryVersionID != "" {
+		t.Fatalf("did not promote remaining file %v", err)
+	}
+}
+
+func TestScanAllLibrariesTask(t *testing.T) {
+	e := setup(t)
+	task := func() jf.TaskInfo {
+		t.Helper()
+		for _, info := range jf.TaskInfos() {
+			if info.Key == "RefreshLibrary" && !info.IsHidden {
+				return info
+			}
+		}
+		t.Fatal("missing dashboard scan task")
+		return jf.TaskInfo{}
+	}
+	job := jf.JobByTaskID(task().ID)
+	if err := job.Trigger(); err != nil {
+		t.Fatal(err)
+	}
+	if task().State != "Idle" {
+		t.Fatal("scan without libraries should stay idle")
+	}
+	for _, name := range []string{"Movies", "Kids"} {
+		dir := e.addLibrary(name, "movies", name)
+		write(t, filepath.Join(dir, name+" (2025).mkv"), "")
+	}
+	if err := job.Trigger(); err != nil {
+		t.Fatal(err)
+	}
+	if info := task(); info.State != "Running" || info.CurrentProgressPercentage == nil || *info.CurrentProgressPercentage != 0 {
+		t.Fatalf("before first worker tick: %+v", info)
+	}
+	e.drain()
+	if n := e.count(model.KindMovie); n != 2 {
+		t.Fatalf("found %d movies, want one per library", n)
+	}
+	if info := task(); info.State != "Idle" || info.LastExecutionResult == nil || info.LastExecutionResult.Status != "Completed" {
+		t.Fatalf("after scan: %+v", info)
+	}
+}

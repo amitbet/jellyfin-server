@@ -8,6 +8,7 @@
 package jf
 
 import (
+	"strings"
 	"time"
 )
 
@@ -79,16 +80,43 @@ type activityRow struct {
 	LogSeverity   string  `json:"LogSeverity"`
 }
 
-// QueryActivity is ActivityManager.GetPagedResultAsync (newest first).
-func QueryActivity(startIndex, limit *int, minDate *time.Time, hasUserID *bool) ([]ActivityLogEntry, int, error) {
-	where := ` WHERE 1=1`
+// ActivityQuery mirrors the dashboard's ActivityLogQuery.
+type ActivityQuery struct {
+	StartIndex, Limit                                               int
+	MinDate, MaxDate                                                *time.Time
+	HasUserID                                                       *bool
+	Name, Overview, ShortOverview, Type, ItemID, Username, Severity string
+	SortBy, SortOrder                                               []string
+}
+
+// QueryActivity is ActivityManager.GetPagedResultAsync.
+func QueryActivity(q ActivityQuery) ([]ActivityLogEntry, int, error) {
+	where := ` FROM ActivityLogs a LEFT JOIN Users u ON u.Id=a.UserId WHERE 1=1`
 	var args []any
-	if minDate != nil {
-		where += ` AND DateCreated >= ?`
-		args = append(args, DBTime(*minDate))
+	if q.MinDate != nil {
+		where += " AND a.DateCreated >= ?"
+		args = append(args, DBTime(*q.MinDate))
 	}
-	if hasUserID != nil {
-		if *hasUserID {
+	if q.MaxDate != nil {
+		where += " AND a.DateCreated <= ?"
+		args = append(args, DBTime(*q.MaxDate))
+	}
+	for _, f := range []struct{ column, value string }{{"a.Name", q.Name}, {"a.Overview", q.Overview}, {"a.ShortOverview", q.ShortOverview}, {"a.Type", q.Type}, {"u.Username", q.Username}} {
+		if f.value != "" {
+			where += " AND " + f.column + " LIKE ?"
+			args = append(args, "%"+f.value+"%")
+		}
+	}
+	if q.ItemID != "" {
+		where += " AND a.ItemId = ?"
+		args = append(args, FormatID(q.ItemID))
+	}
+	if q.Severity != "" {
+		where += " AND a.LogSeverity = ? COLLATE NOCASE"
+		args = append(args, q.Severity)
+	}
+	if q.HasUserID != nil {
+		if *q.HasUserID {
 			where += ` AND UserId <> ?`
 		} else {
 			where += ` AND UserId = ?`
@@ -98,19 +126,29 @@ func QueryActivity(startIndex, limit *int, minDate *time.Time, hasUserID *bool) 
 	var cnt struct {
 		N int `json:"n"`
 	}
-	if _, err := QueryOne(&cnt, `SELECT COUNT(*) AS n FROM ActivityLogs`+where, args...); err != nil {
+	if _, err := QueryOne(&cnt, `SELECT COUNT(*) AS n`+where, args...); err != nil {
 		return nil, 0, err
 	}
-	sql := `SELECT Id, Name, Overview, ShortOverview, Type, UserId, ItemId, DateCreated, LogSeverity FROM ActivityLogs` + where + ` ORDER BY DateCreated DESC, Id DESC`
-	lim, off := -1, 0
-	if limit != nil {
-		lim = *limit
+	// Only mapped column names enter the ORDER BY clause. Upstream spells
+	// the Overview enum member "Overiew".
+	columns := map[string]string{"name": "a.Name", "overiew": "a.Overview", "overview": "a.Overview", "shortoverview": "a.ShortOverview", "type": "a.Type", "datecreated": "a.DateCreated", "username": "u.Username", "logseverity": "a.LogSeverity"}
+	var order []string
+	for i, field := range q.SortBy {
+		column, ok := columns[strings.ToLower(field)]
+		if !ok {
+			return nil, 0, BadRequest("Invalid activity sort field")
+		}
+		if len(q.SortOrder) > 0 && strings.EqualFold(q.SortOrder[min(i, len(q.SortOrder)-1)], "Descending") {
+			column += " DESC"
+		}
+		order = append(order, column)
 	}
-	if startIndex != nil {
-		off = *startIndex
+	if len(order) == 0 {
+		order = append(order, "a.DateCreated DESC")
 	}
-	sql += ` LIMIT ? OFFSET ?`
-	args = append(args, lim, off)
+	order = append(order, "a.Id DESC")
+	sql := `SELECT a.Id, a.Name, a.Overview, a.ShortOverview, a.Type, a.UserId, a.ItemId, a.DateCreated, a.LogSeverity` + where + " ORDER BY " + strings.Join(order, ", ") + " LIMIT ? OFFSET ?"
+	args = append(args, q.Limit, q.StartIndex)
 	var rows []activityRow
 	if err := QueryRows(&rows, sql, args...); err != nil {
 		return nil, 0, err

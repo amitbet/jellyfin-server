@@ -236,6 +236,13 @@ func versionInfo(owner, it *library.Item, t model.MediaSourceType) *model.MediaS
 	if video && info.VideoType != nil && *info.VideoType != model.VideoTypeVideoFile {
 		info.SupportsDirectStream = false
 	}
+	if it.Kind == model.KindLiveTvChannel {
+		info.IsInfiniteStream = true
+		info.IsRemote = true
+		info.SupportsDirectPlay = true
+		info.SupportsDirectStream = false
+		info.SupportsTranscoding = false
+	}
 	info.Bitrate = it.TotalBitrate
 	info.InferTotalBitrate(false)
 	return info
@@ -330,8 +337,21 @@ func SourcesFor(it *library.Item, user *jf.User) []*model.MediaSourceInfo {
 	}
 	sources := staticSources(it)
 	if user != nil {
+		allowed := sources[:0]
 		for _, s := range sources {
-			setDefaultAudioAndSubtitleStreamIndices(it, s, user)
+			version := it
+			if s.Id != it.ID && jf.FormatID(s.Id) != "" {
+				other, err := getItem(s.Id)
+				if err != nil || other == nil || !library.IsVisibleStandalone(other, user) {
+					continue
+				}
+				version = other
+			}
+			allowed = append(allowed, s)
+			if it.Kind == model.KindLiveTvChannel {
+				continue
+			}
+			setDefaultAudioAndSubtitleStreamIndices(version, s, user)
 			switch it.MediaType {
 			case "Audio":
 				s.SupportsTranscoding = user.HasPermission(jf.PermEnableAudioPlaybackTranscoding)
@@ -340,6 +360,7 @@ func SourcesFor(it *library.Item, user *jf.User) []*model.MediaSourceInfo {
 				s.SupportsDirectStream = user.HasPermission(jf.PermEnablePlaybackRemuxing)
 			}
 		}
+		sources = allowed
 	}
 	return sources
 }
@@ -430,7 +451,7 @@ func setDefaultAudioStreamIndex(s *model.MediaSourceInfo, remembered *int, u *jf
 
 func setDefaultSubtitleStreamIndex(s *model.MediaSourceInfo, remembered *int, u *jf.User, allow bool) {
 	mode := u.Configuration.SubtitleMode
-	if remembered != nil && u.Configuration.RememberSubtitleSelections && mode != "None" && allow {
+	if remembered != nil && u.Configuration.RememberSubtitleSelections && mode != "None" && mode != "OnlyForced" && allow {
 		idx := *remembered
 		ok := idx == -1
 		for _, st := range s.MediaStreams {

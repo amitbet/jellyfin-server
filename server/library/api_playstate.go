@@ -206,6 +206,32 @@ func bindPlayback(c *jf.Ctx) (*PlaybackProgressInfo, *jf.Session, *Item, error) 
 	return &info, s, item, nil
 }
 
+// SessionManager.GetProgressItem keeps the session on the displayed title,
+// while resume position and stream selections follow the chosen version.
+func progressItem(item *Item, source string) *Item {
+	id := NormalizeID(source)
+	if item == nil || id == "" || id == item.ID || !IsVideoKind(item.Kind) {
+		return item
+	}
+	other, err := GetItem(id)
+	if err != nil || other == nil || other.Kind != item.Kind {
+		return item
+	}
+	root := item.ID
+	if item.PrimaryVersionID != "" {
+		root = item.PrimaryVersionID
+	}
+	if other.PrimaryVersionID == root || other.ID == root {
+		return other
+	}
+	for _, link := range item.Data.LinkedAlternateVersions {
+		if NormalizeID(link.ItemId) == id {
+			return other
+		}
+	}
+	return item
+}
+
 func playbackStart(s *jf.Session, info *PlaybackProgressInfo, item *Item) error {
 	PlaybackStartedHook(info.PlaySessionId)
 	updateNowPlaying(s, info, item, true)
@@ -218,6 +244,7 @@ func playbackStart(s *jf.Session, info *PlaybackProgressInfo, item *Item) error 
 	if item == nil {
 		return nil
 	}
+	item = progressItem(item, info.MediaSourceId)
 	for _, u := range sessionUsers(s) {
 		d, err := GetUserData(u.ID, item)
 		if err != nil {
@@ -252,6 +279,7 @@ func playbackProgress(s *jf.Session, info *PlaybackProgressInfo, item *Item) err
 	if item == nil {
 		return nil
 	}
+	item = progressItem(item, info.MediaSourceId)
 	for _, u := range sessionUsers(s) {
 		d, err := GetUserData(u.ID, item)
 		if err != nil {
@@ -301,6 +329,7 @@ func playbackStopped(s *jf.Session, info *PlaybackProgressInfo, item *Item) erro
 		return err
 	}
 	if item != nil && !info.Failed {
+		item = progressItem(item, info.MediaSourceId)
 		for _, u := range sessionUsers(s) {
 			d, err := GetUserData(u.ID, item)
 			if err != nil {
@@ -559,4 +588,33 @@ func TranslateItemsForPlayback(itemIDs []string, u *jf.User, playCommand string)
 		}
 	}
 	return out, nil
+}
+
+func init() {
+	api.CanSyncPlay = func(u *jf.User, ids []string) (bool, error) {
+		if len(ids) == 0 {
+			return true, nil
+		}
+		if PlayAccess(u) == "None" {
+			return false, nil
+		}
+		items, err := GetItems(ids)
+		if err != nil {
+			return false, err
+		}
+		seen := map[string]bool{}
+		vis := NewVisibility(u)
+		for _, it := range items {
+			if it.IsFolder || !vis.Visible(it) {
+				return false, nil
+			}
+			seen[it.ID] = true
+		}
+		for _, id := range ids {
+			if !seen[id] {
+				return false, nil
+			}
+		}
+		return true, nil
+	}
 }

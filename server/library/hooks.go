@@ -5,6 +5,7 @@ package library
 import (
 	"encoding/json"
 
+	"github.com/amitbet/jellyfin-server/server/jf"
 	"github.com/amitbet/jellyfin-server/server/model"
 )
 
@@ -80,3 +81,6 @@ func nz(s []string) []string {
 	}
 	return s
 }
+
+// TrickplayFor returns preview dimensions by visible media source and width.
+var TrickplayFor = func(*Item, *jf.User) map[string]map[string]any { return map[string]map[string]any{} }

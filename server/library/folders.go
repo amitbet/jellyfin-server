@@ -256,6 +256,28 @@ func RenameVirtualFolder(name, newName string, refresh bool) error {
 			return err
 		}
 		if oldID != vf.ID {
+			// The virtual folder ID is derived from its name. Move both preferences
+			// and access restrictions in the same transaction as the rename.
+			users, err := jf.Users()
+			if err != nil {
+				return err
+			}
+			for _, u := range users {
+				changed := false
+				for _, ids := range [][]string{u.Policy.EnabledFolders, u.Policy.BlockedMediaFolders, u.Configuration.GroupedFolders, u.Configuration.OrderedViews, u.Configuration.LatestItemsExcludes, u.Configuration.MyMediaExcludes} {
+					for i, id := range ids {
+						if NormalizeID(id) == oldID {
+							ids[i] = vf.ID
+							changed = true
+						}
+					}
+				}
+				if changed {
+					if err := jf.SaveUser(u); err != nil {
+						return err
+					}
+				}
+			}
 			if err := DeleteItem(oldID); err != nil {
 				return err
 			}
@@ -356,9 +378,17 @@ func UpdateLibraryOptions(id string, opts *model.LibraryOptions) error {
 	return saveVF(vf)
 }
 
-// virtualItem is a hook for items not stored in BaseItems (none today:
-// user views are persisted like in Jellyfin).
-func virtualItem(id string) *Item { return nil }
+// Live channels are kept out of ordinary BaseItems queries. Their ID prefix
+// avoids an extra channel query for every library lookup.
+func virtualItem(id string) *Item {
+	if strings.HasPrefix(id, "f12c") {
+		var ch tvChannel
+		if ok, err := jf.QueryOne(&ch, currentChannels+" WHERE c.Id=?", id); ok && err == nil {
+			return ch.item()
+		}
+	}
+	return nil
+}
 
 // EnsureRootFolders creates and updates the folder tree for the configured
 // libraries: the AggregateFolder, the UserRootFolder, one CollectionFolder

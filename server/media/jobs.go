@@ -49,6 +49,7 @@ type transcodeJob struct {
 	playSessionID string
 	deviceID      string
 	itemID        string
+	audioOnly     bool
 	kind          string // "Progressive" | "Hls"
 	source        *model.MediaSourceInfo
 	lastUsed      time.Time

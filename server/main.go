@@ -1,4 +1,4 @@
-// Command server is a Go port of the Jellyfin server (10.11.11) built as a
+// Command server is a Go port of the Jellyfin server (12.4) built as a
 // DynApp hosted Wasm server (docs/hosted-servers.md §4b, §4c). See
 // ../docs/PORTING.md.
 package main

@@ -629,6 +629,7 @@ func nextUpFor(seriesKey string, u *jf.User, includeResumable, includePlayed boo
 	last := NewUserQuery(u)
 	last.SeriesPresentationUniqueKey = seriesKey
 	last.IncludeItemTypes = []string{model.KindEpisode}
+	last.IncludeVersions = true
 	last.IsPlayed = model.Ptr(true)
 	last.Limit = model.Ptr(1)
 	last.ParentIndexNumberNotEquals = model.Ptr(0)

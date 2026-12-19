@@ -141,6 +141,11 @@ func RequestScan(libraryID string, full bool) error {
 				return err
 			}
 		}
+		// The dashboard refetches ScheduledTasks immediately. A short scan
+		// can finish in one worker tick without ever reporting progress.
+		if p, active := overallProgress(); active {
+			jf.SetJobProgress(TaskName, p)
+		}
 		return nil
 	})
 }
@@ -510,6 +515,23 @@ func walkFolder(seq int64, libraryID, folderID, path string, full bool) error {
 		return done()
 	}
 	resolved := r.ResolveChildren(parent, entries, root)
+	// Versions need their own file identity, probe, streams and user data.
+	// Keep the parent for access checks and reconciliation on later scans.
+	for _, primary := range resolved {
+		for _, path := range primary.Data.LocalAlternateVersions {
+			fi := r.lookup(path)
+			if fi == nil {
+				continue
+			}
+			alt := r.resolveVideo(&args{e: *fi, parent: parent}, primary.Kind, false)
+			if alt == nil || !r.setInitialValues(alt, parent, fi) {
+				continue
+			}
+			alt.PrimaryVersionID = primary.ID
+			alt.IsInMixedFolder = primary.IsInMixedFolder
+			resolved = append(resolved, alt)
+		}
+	}
 	existing, err := library.Children(folderID)
 	if err != nil {
 		return err
@@ -655,12 +677,13 @@ func fileChanged(old, cur *library.Item) bool {
 		strings.Join(old.Data.LocalAlternateVersions, "|") != strings.Join(cur.Data.LocalAlternateVersions, "|") {
 		return true
 	}
-	return old.IsInMixedFolder != cur.IsInMixedFolder
+	return old.IsInMixedFolder != cur.IsInMixedFolder || old.PrimaryVersionID != cur.PrimaryVersionID
 }
 
 // mergeResolved copies the path-derived values of a re-resolved item onto
 // the stored one (keeping its metadata).
 func mergeResolved(old, cur *library.Item) {
+	old.PrimaryVersionID = cur.PrimaryVersionID
 	old.Size = cur.Size
 	old.DateModified = cur.DateModified
 	old.IsInMixedFolder = cur.IsInMixedFolder

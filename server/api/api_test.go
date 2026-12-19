@@ -39,7 +39,7 @@ func (c *client) do(method, path string, body any) (int, []byte, http.Header) {
 	if dev == "" {
 		dev = "dev-1"
 	}
-	h := `MediaBrowser Client="Jellyfin Web", Device="Firefox", DeviceId="` + dev + `", Version="10.11.11"`
+	h := `MediaBrowser Client="Jellyfin Web", Device="Firefox", DeviceId="` + dev + `", Version="12.4.0"`
 	if c.token != "" {
 		h += `, Token="` + c.token + `"`
 	}
@@ -96,7 +96,7 @@ func TestCoreFlow(t *testing.T) {
 
 	var pub map[string]any
 	c.json("GET", "/System/Info/Public", nil, 200, &pub)
-	if pub["StartupWizardCompleted"] != false || pub["Version"] != "10.11.11" || len(pub["Id"].(string)) != 32 {
+	if pub["StartupWizardCompleted"] != false || pub["Version"] != "12.4.0" || len(pub["Id"].(string)) != 32 {
 		t.Fatalf("%v", pub)
 	}
 	if code, _, h := c.do("GET", "/", nil); code != 302 || h.Get("Location") != "/web/" {
@@ -144,9 +144,10 @@ func TestCoreFlow(t *testing.T) {
 	if me.Name != "admin" || !me.HasPassword {
 		t.Fatalf("%+v", me)
 	}
-	// api_key query works too.
+	// Jellyfin 12 requires the modern query key by default.
 	anon := &client{t: t, base: c.base}
-	anon.json("GET", "/Users/Me?api_key="+auth.AccessToken, nil, 200, nil)
+	anon.json("GET", "/Users/Me?ApiKey="+auth.AccessToken, nil, 200, nil)
+	anon.json("GET", "/Users/Me?api_key="+auth.AccessToken, nil, 401, nil)
 	anon.json("GET", "/Users/Me", nil, 401, nil)
 	anon.json("GET", "/emby/System/Info/Public", nil, 200, nil)
 
@@ -164,6 +165,19 @@ func TestCoreFlow(t *testing.T) {
 	c.json("GET", "/Plugins", nil, 200, nil)
 	c.json("GET", "/ScheduledTasks", nil, 200, nil)
 	c.json("GET", "/System/ActivityLog/Entries?limit=5", nil, 200, nil)
+	for _, name := range []string{"Zulu", "Alpha"} {
+		if err := jf.LogActivity(jf.ActivityEntry{Name: name, Type: "DashboardTest", UserID: auth.User.ID, Severity: "Warning"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var logs struct {
+		Items            []jf.ActivityLogEntry
+		TotalRecordCount int
+	}
+	c.json("GET", "/System/ActivityLog/Entries?type=Dashboard&username=admin&severity=Warning&sortBy=Name&limit=1", nil, 200, &logs)
+	if logs.TotalRecordCount != 2 || len(logs.Items) != 1 || logs.Items[0].Name != "Alpha" {
+		t.Fatalf("activity page: %+v", logs)
+	}
 	c.json("GET", "/GetUtcTime", nil, 200, nil)
 
 	// Sessions and capabilities.
@@ -223,7 +237,7 @@ func TestCoreFlow(t *testing.T) {
 	var keys struct{ Items []map[string]any }
 	c.json("GET", "/Auth/Keys", nil, 200, &keys)
 	key := keys.Items[0]["AccessToken"].(string)
-	anon.json("GET", "/System/Info?api_key="+key, nil, 200, nil)
+	anon.json("GET", "/System/Info?ApiKey="+key, nil, 200, nil)
 
 	qc := &client{t: t, base: c.base, device: "dev-tv"}
 	var qr struct{ Secret, Code string }
@@ -236,7 +250,7 @@ func TestCoreFlow(t *testing.T) {
 	}
 
 	// WebSocket: ForceKeepAlive on connect, KeepAlive echo, Sessions push.
-	u := strings.Replace(c.base, "http", "ws", 1) + "/socket?api_key=" + c.token + "&deviceId=dev-1"
+	u := strings.Replace(c.base, "http", "ws", 1) + "/socket?ApiKey=" + c.token + "&deviceId=dev-1"
 	ws, _, err := websocket.DefaultDialer.Dial(u, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -282,6 +296,13 @@ func TestCoreFlow(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	c.json("DELETE", "/Devices?id=", nil, 400, nil)
+	c.json("DELETE", "/Devices?id=dev-kid&id=missing", nil, 400, nil)
+	kid.json("GET", "/Users/Me", nil, 200, nil)
+	c.json("DELETE", "/Devices?id=dev-kid&id=dev-tv", nil, 204, nil)
+	kid.json("GET", "/Users/Me", nil, 401, nil)
+	qc.token = qauth.AccessToken
+	qc.json("GET", "/Users/Me", nil, 401, nil)
 	// Logout revokes the token.
 	c.json("POST", "/Sessions/Logout", nil, 204, nil)
 	c.json("GET", "/Users/Me", nil, 401, nil)

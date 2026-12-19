@@ -258,12 +258,37 @@ func getPersons(c *jf.Ctx) (*wasmserver.Response, error) {
 	if s := c.Query("searchTerm"); strings.TrimSpace(s) != "" {
 		b.add(`instr(upper(p.Name), ?) > 0`, strings.ToUpper(s))
 	}
-	limit := -1
-	if n := qInt(c, "limit"); n != nil && *n > 0 {
-		limit = *n
+	if prefix := c.Query("nameStartsWith"); prefix != "" {
+		b.add("instr(lower(p.Name),lower(?))=1", prefix)
+	}
+	if lower := c.Query("nameStartsWithOrGreater"); lower != "" {
+		b.add("p.Name >= ? COLLATE NOCASE", lower)
+	}
+	if upper := c.Query("nameLessThan"); upper != "" {
+		b.add("p.Name < ? COLLATE NOCASE", upper)
+	}
+	if parent := qID(c, "parentId"); parent != "" {
+		if _, err := itemForUser(parent, u); err != nil {
+			return nil, err
+		}
+		q := NewUserQuery(u)
+		q.AncestorIds = []string{parent}
+		if err := setTopParentOrAncestorIds(q); err != nil {
+			return nil, err
+		}
+		q.GroupByPresentationUniqueKey = false
+		tail, args := buildQuery(q, nil)
+		b.add("EXISTS (SELECT 1 FROM PeopleBaseItemMap m WHERE m.PeopleId=p.Id AND m.ItemId IN (SELECT b.Id "+tail+"))", args...)
+	}
+	start := max(0, c.QueryInt("startIndex", 0))
+	limit := max(-1, c.QueryInt("limit", -1))
+	from := ` FROM Peoples p WHERE ` + b.where()
+	var count struct{ N int }
+	if _, err := jf.QueryOne(&count, `SELECT COUNT(DISTINCT p.Name) AS N`+from, b.args...); err != nil {
+		return nil, err
 	}
 	var rows []struct{ Name string }
-	if err := jf.QueryRows(&rows, `SELECT DISTINCT p.Name AS Name FROM Peoples p WHERE `+b.where()+` LIMIT ?`, append(b.args, limit)...); err != nil {
+	if err := jf.QueryRows(&rows, `SELECT DISTINCT p.Name AS Name`+from+` ORDER BY p.Name COLLATE NOCASE LIMIT ? OFFSET ?`, append(b.args, limit, start)...); err != nil {
 		return nil, err
 	}
 	var items []*Item
@@ -280,7 +305,7 @@ func getPersons(c *jf.Ctx) (*wasmserver.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	return resultOf(dtos, len(dtos), nil)
+	return resultOf(dtos, count.N, &start)
 }
 
 // getYears is YearsController.GetYears: the distinct production years of

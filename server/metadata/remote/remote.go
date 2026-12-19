@@ -238,6 +238,7 @@ func Apply(it *library.Item, res *tmdb.Result, replace, replaceImages bool) []tm
 	if !locked(it, "Name") && strings.TrimSpace(res.Name) != "" && (replace || it.Name == "") {
 		it.Name = res.Name
 	}
+	setStr(&it.Data.OriginalLanguage, res.OriginalLanguage, replace)
 	setStr(&it.OriginalTitle, res.OriginalTitle, replace)
 	if res.CommunityRating != nil && (replace || it.CommunityRating == nil) {
 		it.CommunityRating = res.CommunityRating

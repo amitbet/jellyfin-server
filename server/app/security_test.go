@@ -280,6 +280,8 @@ func TestRestrictedUserItemAccess(t *testing.T) {
 	kid.json("GET", "/Items/"+alien+"/PlaybackInfo?userId="+kidID, nil, 404, nil)
 	kid.json("POST", "/Items/"+alien+"/PlaybackInfo?userId="+kidID, map[string]any{}, 404, nil)
 	kid.json("GET", "/Items/"+alien+"/Similar", nil, 404, nil)
+	kid.json("GET", "/Items/"+alien+"/Collections", nil, 404, nil)
+	kid.json("GET", "/Items/Filters2?parentId="+alien+"&includeItemTypes=Movie", nil, 404, nil)
 	kid.json("GET", "/Items/"+alien+"/Images", nil, 404, nil)
 	kid.json("GET", "/Items/"+e.ids["movies"]+"?userId="+kidID, nil, 404, nil)
 	// Ids queries only return items of the user's libraries.
@@ -326,16 +328,16 @@ func TestStreamAccessRule(t *testing.T) {
 	if code := stream(anon, alien, ""); code != 401 {
 		t.Fatalf("anonymous stream: %d", code)
 	}
-	// Token in the query (jellyfin-web ApiKey, Kodi api_key) works for
+	// Token in the query (ApiKey) works for
 	// visible items only.
 	if code := stream(anon, cars, "&ApiKey="+kid.token); code != 200 {
 		t.Fatalf("kid ApiKey cars: %d", code)
 	}
-	if code := stream(anon, alien, "&api_key="+kid.token); code != 404 {
-		t.Fatalf("kid api_key alien: %d", code)
+	if code := stream(anon, alien, "&ApiKey="+kid.token); code != 404 {
+		t.Fatalf("kid ApiKey alien: %d", code)
 	}
-	if code := stream(anon, alien, "&api_key="+e.admin.token); code != 200 {
-		t.Fatalf("admin api_key: %d", code)
+	if code := stream(anon, alien, "&ApiKey="+e.admin.token); code != 200 {
+		t.Fatalf("admin ApiKey: %d", code)
 	}
 	if code := stream(kid, alien, ""); code != 404 {
 		t.Fatalf("kid header token alien: %d", code)
@@ -357,14 +359,14 @@ func TestStreamAccessRule(t *testing.T) {
 		t.Fatalf("made-up play session: %d", code)
 	}
 	// Invalid token: treated as none.
-	if code := stream(anon, cars, "&api_key=bogus"); code != 401 {
+	if code := stream(anon, cars, "&ApiKey=bogus"); code != 401 {
 		t.Fatalf("bogus token: %d", code)
 	}
 	// Remote (.strm) sources redirect only for an authorized caller.
 	if code := stream(anon, e.ids["remote"], ""); code != 401 {
 		t.Fatalf("anonymous strm redirect: %d", code)
 	}
-	code, _, h := anon.raw("GET", "/Videos/"+e.ids["remote"]+"/stream?static=true&api_key="+e.admin.token, nil, "")
+	code, _, h := anon.raw("GET", "/Videos/"+e.ids["remote"]+"/stream?static=true&ApiKey="+e.admin.token, nil, "")
 	if code != 302 || h.Get("Location") != "https://example.invalid/video.mp4" {
 		t.Fatalf("strm redirect: %d %s", code, h.Get("Location"))
 	}
@@ -497,7 +499,7 @@ func dialWS(e *env, token, remote string) int {
 	if remote != "" {
 		h.Set("X-Test-Remote", remote)
 	}
-	u := strings.Replace(e.base, "http", "ws", 1) + "/socket?api_key=" + token + "&deviceId=dev-ws"
+	u := strings.Replace(e.base, "http", "ws", 1) + "/socket?ApiKey=" + token + "&deviceId=dev-ws"
 	ws, resp, err := websocket.DefaultDialer.Dial(u, h)
 	if err == nil {
 		ws.Close()
@@ -693,7 +695,7 @@ func TestEndpointLocality(t *testing.T) {
 	e := start(t)
 	e.setup()
 	var ep map[string]bool
-	(&client{t: t, base: e.base, owner: true}).json("GET", "/System/Endpoint?api_key="+e.admin.token, nil, 200, &ep)
+	(&client{t: t, base: e.base, owner: true}).json("GET", "/System/Endpoint?ApiKey="+e.admin.token, nil, 200, &ep)
 	if !ep["IsLocal"] || !ep["IsInNetwork"] {
 		t.Fatalf("owner %v", ep)
 	}

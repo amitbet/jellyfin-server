@@ -534,6 +534,49 @@ func groupByVersion(videos []*VideoInfo, o *NamingOptions) []*VideoInfo {
 			primary = v
 		}
 	}
+	primary = organizeVersions(videos, primary)
+	primary.Name = folderName
+	return []*VideoInfo{primary}
+}
+
+// GroupEpisodeVersions only merges unambiguous dates or season/episode
+// pairs. Optimistic numbers are unsafe for deciding whether to hide a file.
+func GroupEpisodeVersions(videos []*VideoInfo, o *NamingOptions) []*VideoInfo {
+	type key struct{ year, month, day, season, episode int }
+	var groups [][]*VideoInfo
+	indexes := map[key]int{}
+	optimistic := false
+	for _, v := range videos {
+		p := ParseEpisodePath(o, v.Files[0].Path, false, nil, &optimistic, nil, false)
+		var k key
+		switch {
+		case !p.Success || v.ExtraType != nil:
+			groups = append(groups, []*VideoInfo{v})
+			continue
+		case p.IsByDate && p.Year != nil && p.Month != nil && p.Day != nil:
+			k.year, k.month, k.day = *p.Year, *p.Month, *p.Day
+		case !p.IsByDate && p.SeasonNumber != nil && p.EpisodeNumber != nil:
+			k.season, k.episode = *p.SeasonNumber, *p.EpisodeNumber
+		default:
+			groups = append(groups, []*VideoInfo{v})
+			continue
+		}
+		i, ok := indexes[k]
+		if !ok {
+			i = len(groups)
+			indexes[k] = i
+			groups = append(groups, nil)
+		}
+		groups[i] = append(groups[i], v)
+	}
+	out := make([]*VideoInfo, 0, len(groups))
+	for _, g := range groups {
+		out = append(out, organizeVersions(g, nil))
+	}
+	return out
+}
+
+func organizeVersions(videos []*VideoInfo, primary *VideoInfo) *VideoInfo {
 	if len(videos) > 1 {
 		// GroupBy keeps first-seen key order.
 		var keys []bool
@@ -569,6 +612,12 @@ func groupByVersion(videos []*VideoInfo, o *NamingOptions) []*VideoInfo {
 	}
 	if primary == nil {
 		primary = videos[0]
+		for _, v := range videos {
+			if len(v.Files) > 1 {
+				primary = v
+				break
+			}
+		}
 	}
 	var alts []*VideoFileInfo
 	removed := false
@@ -580,8 +629,7 @@ func groupByVersion(videos []*VideoInfo, o *NamingOptions) []*VideoInfo {
 		alts = append(alts, v.Files[0])
 	}
 	primary.AlternateVersions = alts
-	primary.Name = folderName
-	return []*VideoInfo{primary}
+	return primary
 }
 
 func haveSameYear(videos []*VideoInfo) bool {

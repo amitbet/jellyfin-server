@@ -214,6 +214,9 @@ func RefreshNow(it *library.Item, opts RefreshOptions) (*refreshResult, error) {
 
 	// Local images.
 	applyLocalImages(r, it, res, opts.ReplaceAllImages)
+	if isFile && it.Kind == model.KindBook {
+		refreshBook(r, it)
+	}
 
 	// Dynamic image providers (embedded picture, screen grab).
 	applyDynamicImages(it, res, lopts, opts)
@@ -821,7 +824,7 @@ func setImage(it *library.Item, img library.ImageInfo) {
 // ---- images ----
 
 func applyLocalImages(r *Resolver, it *library.Item, res *refreshResult, replaceAll bool) {
-	if it.Path == "" || library.IsVirtualDataPath(it.Path) || it.Kind == model.KindPhoto || it.Kind == model.KindAudio || it.Kind == model.KindAudioBook {
+	if it.Path == "" || library.IsVirtualDataPath(it.Path) || it.Kind == model.KindPhoto || it.Kind == model.KindAudio {
 		return
 	}
 	seriesPath := ""

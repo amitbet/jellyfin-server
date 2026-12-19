@@ -20,7 +20,6 @@
 package library
 
 import (
-	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -124,6 +123,9 @@ func providerCond(provider string, want bool) string {
 // translateQuery is BaseItemRepository.TranslateQuery.
 func translateQuery(q *model.InternalItemsQuery, b *sqlb) {
 	user := q.UserID
+	if !q.IncludeVersions && len(q.ItemIds) == 0 && (q.IsResumable == nil || !*q.IsResumable) {
+		b.add("b.PrimaryVersionId IS NULL")
+	}
 	now := nowUTC().Format(dbTimeLayout)
 
 	if q.IsHD != nil || q.Is4K != nil {
@@ -348,7 +350,7 @@ func translateQuery(q *model.InternalItemsQuery, b *sqlb) {
 		if len(q.IncludeItemTypes) == 1 && q.IncludeItemTypes[0] == model.KindSeries {
 			// Series.IsPlayed: every aired episode played (the post filter
 			// UserViewBuilder applies for series).
-			unplayed := `EXISTS (SELECT 1 FROM BaseItems e WHERE e.SeriesPresentationUniqueKey = b.PresentationUniqueKey AND e.Type = '` + TypeName(model.KindEpisode) + `' AND e.IsFolder = 0 AND e.IsVirtualItem = 0 AND COALESCE((SELECT ud.Played FROM UserData ud WHERE ud.ItemId = e.Id AND ud.UserId = ? LIMIT 1), 0) = 0)`
+			unplayed := `EXISTS (SELECT 1 FROM BaseItems e WHERE e.SeriesPresentationUniqueKey = b.PresentationUniqueKey AND e.Type = '` + TypeName(model.KindEpisode) + `' AND e.PrimaryVersionId IS NULL AND e.IsFolder = 0 AND e.IsVirtualItem = 0 AND COALESCE((SELECT ud.Played FROM UserData ud WHERE ud.ItemId = e.Id AND ud.UserId = ? LIMIT 1), 0) = 0)`
 			if *q.IsPlayed {
 				b.add("NOT "+unplayed, user)
 			} else {
@@ -360,7 +362,11 @@ func translateQuery(q *model.InternalItemsQuery, b *sqlb) {
 	}
 	if q.IsResumable != nil {
 		if *q.IsResumable {
-			b.add(udCol("PlaybackPositionTicks")+" > 0", user)
+			b.add(`b.Id IN (SELECT ItemId FROM UserData WHERE UserId=? AND PlaybackPositionTicks>0)
+ AND NOT EXISTS (SELECT 1 FROM BaseItems v JOIN UserData d ON d.ItemId=v.Id
+ WHERE (v.Id=coalesce(b.PrimaryVersionId,b.Id) OR v.PrimaryVersionId=coalesce(b.PrimaryVersionId,b.Id))
+ AND d.UserId=? AND (d.Played=1 OR d.PlaybackPositionTicks>0)
+ AND d.LastPlayedDate > `+udCol("LastPlayedDate")+`)`, user, user, user)
 		} else {
 			b.add(udCol("PlaybackPositionTicks")+" = 0", user)
 		}
@@ -492,8 +498,32 @@ func translateQuery(q *model.InternalItemsQuery, b *sqlb) {
 	if q.HasNoSubtitleTrackWithLanguage != "" {
 		langCond(q.HasNoSubtitleTrackWithLanguage, "s.StreamType = 2")
 	}
+	// A folder matches through its descendants, and a movie through any version.
+	streamFilter := func(kind model.MediaStreamType, langs []string, present bool) {
+		cond := "s.StreamType = ?"
+		args := []any{kind.Number()}
+		if len(langs) > 0 {
+			ph, values := inList(langs)
+			cond += " AND COALESCE(NULLIF(s.Language, ''), 'und') IN (" + ph + ")"
+			args = append(args, values...)
+		}
+		op := " IN "
+		if !present {
+			op = " NOT IN "
+		}
+		b.add(`b.Id`+op+`(WITH matches AS (
+ SELECT s.ItemId, v.PrimaryVersionId FROM MediaStreamInfos s JOIN BaseItems v ON v.Id=s.ItemId WHERE `+cond+`
+ ) SELECT ItemId FROM matches UNION SELECT PrimaryVersionId FROM matches WHERE PrimaryVersionId IS NOT NULL
+ UNION SELECT a.ParentItemId FROM AncestorIds a JOIN matches m ON a.ItemId=m.ItemId)`, args...)
+	}
+	if len(q.AudioLanguages) > 0 {
+		streamFilter(model.StreamAudio, q.AudioLanguages, true)
+	}
+	if len(q.SubtitleLanguages) > 0 {
+		streamFilter(model.StreamSubtitle, q.SubtitleLanguages, true)
+	}
 	if q.HasSubtitles != nil {
-		b.add("EXISTS (SELECT 1 FROM MediaStreamInfos s WHERE s.ItemId = b.Id AND s.StreamType = 2) = ?", b2i(*q.HasSubtitles))
+		streamFilter(model.StreamSubtitle, nil, *q.HasSubtitles)
 	}
 	if q.HasChapterImages != nil {
 		b.add("EXISTS (SELECT 1 FROM Chapters c WHERE c.ItemId = b.Id AND c.ImagePath IS NOT NULL) = ?", b2i(*q.HasChapterImages))
@@ -1423,7 +1453,7 @@ func FolderItems(folder *Item, q *model.InternalItemsQuery, u *jf.User) ([]*Item
 func pageSlice(items []*Item, q *model.InternalItemsQuery) []*Item {
 	start := 0
 	if q.StartIndex != nil {
-		start = min(*q.StartIndex, len(items))
+		start = min(max(*q.StartIndex, 0), len(items))
 	}
 	items = items[start:]
 	if q.Limit != nil && *q.Limit < len(items) {
@@ -1490,90 +1520,9 @@ func postFilterVisible(q *model.InternalItemsQuery, u *jf.User) ([]*Item, int, e
 	return items, total, nil
 }
 
-// linkedChildrenItems returns a BoxSet's or Playlist's members (the
-// LinkedChildren) filtered and sorted by the query; playlists keep their
-// order when no sort is requested.
-//
-// With a sort, the ids go to SQL as one JSON array parameter (json_each),
-// so filtering, ordering, paging and the total happen in SQL whatever the
-// number of members. In list order, members are read in id batches of at
-// most QueryBatchRows and only the requested page is kept.
 func linkedChildrenItems(folder *Item, q *model.InternalItemsQuery, u *jf.User) ([]*Item, int, error) {
-	var ids []string
-	for _, c := range folder.Data.LinkedChildren {
-		if id := NormalizeID(c.ItemId); id != "" {
-			ids = append(ids, id)
-		}
-	}
-	if len(ids) == 0 {
-		return []*Item{}, 0, nil
-	}
-	if u != nil && q.UserID == "" {
-		SetUser(q, u)
-	}
-	sub := *q
-	sub.Recursive = false
-	sub.ParentId = ""
-	sub.ItemIds = nil
-	sub.GroupByPresentationUniqueKey = false
-	vis := NewVisibility(u)
-	visible := vis.Visible
-
-	if len(q.OrderBy) > 0 {
-		raw, _ := json.Marshal(ids)
-		extra := &sqlb{}
-		extra.add("b.Id IN (SELECT value FROM json_each(?))", string(raw))
-		if u != nil {
-			p := playlistVisibleSQL(u)
-			extra.conds, extra.args = append(extra.conds, p.conds...), append(extra.args, p.args...)
-		}
-		sub.EnableTotalRecordCount = true
-		items, total, err := repoQuery(&sub, extra)
-		if err != nil {
-			return nil, 0, err
-		}
-		n := len(items)
-		items = slices.DeleteFunc(items, func(it *Item) bool { return !visible(it) })
-		return items, total - (n - len(items)), nil
-	}
-
-	start, limit := pageBounds(q)
-	sub.StartIndex, sub.Limit = nil, nil
-	sub.EnableTotalRecordCount = false
-	page := []*Item{}
-	total := 0
-	seen := map[string]bool{}
-	for i := 0; i < len(ids); i += QueryBatchRows {
-		chunk := ids[i:min(i+QueryBatchRows, len(ids))]
-		cq := sub
-		cq.ItemIds = chunk
-		items, _, err := repoQuery(&cq, nil)
-		if err != nil {
-			return nil, 0, err
-		}
-		byID := make(map[string]*Item, len(items))
-		for _, it := range items {
-			byID[it.ID] = it
-		}
-		for _, id := range chunk {
-			it := byID[id]
-			if it == nil || !visible(it) {
-				continue
-			}
-			// A playlist may list an item twice; a box set lists it once.
-			if folder.Kind != model.KindPlaylist {
-				if seen[id] {
-					continue
-				}
-				seen[id] = true
-			}
-			if total >= start && (limit < 0 || len(page) < limit) {
-				page = append(page, it)
-			}
-			total++
-		}
-	}
-	return page, total, nil
+	items, _, n, err := linkedPage(folder, q, u)
+	return items, n, err
 }
 
 // adjacentItems is UserViewBuilder.FilterForAdjacency over a recursive
