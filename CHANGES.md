@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.7
+
+- Preserve compatible H.264 and HEVC video when converting audio to AAC for fragmented MP4 playback. Seek using the original video keyframes. Older agents use the existing full transcode.
+
 ## 0.1.5
 
 - Stream compatible H.264/AAC files as fragmented MP4 directly through the Go agent. Playlists follow source keyframes, including irregular intervals and the final segment. Older agents and files that need conversion use FFmpeg.

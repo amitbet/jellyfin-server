@@ -628,24 +628,43 @@ func hlsSegmentLengthMs(st *streamState) int {
 }
 
 // Older agents and unsupported tracks use the fixed-boundary encoder.
-func (st *streamState) nativeHLSPlan() []float64 {
+func (st *streamState) indexedHLSPlan() []float64 {
 	r := st.Req
 	if st.InputProtocol != model.ProtocolFile || !strings.EqualFold(r.SegmentContainer, "mp4") ||
-		!r.EnableAutoStreamCopy || !r.AllowAudioStreamCopy || !r.AllowVideoStreamCopy ||
-		!isCopy(st.OutputAudioCodec) || st.AudioStream == nil || st.AudioStream.IsExternal ||
-		st.VideoStream.Index != 0 || st.AudioStream.Index != 1 ||
-		!strings.EqualFold(st.VideoStream.Codec, "h264") || !strings.EqualFold(st.AudioStream.Codec, "aac") ||
-		!st.canStreamCopyVideo(st.VideoStream) || (st.SubtitleStream != nil && st.SubtitleDeliveryMethod == model.SubtitleEncode) {
+		!r.EnableAutoStreamCopy || !r.AllowVideoStreamCopy || st.AudioStream == nil || st.AudioStream.IsExternal ||
+		st.VideoStream.Index != 0 || st.AudioStream.Index < 1 || !st.canStreamCopyVideo(st.VideoStream) ||
+		(st.SubtitleStream != nil && st.SubtitleDeliveryMethod == model.SubtitleEncode) {
 		return nil
 	}
-	seconds := float64(st.segmentLength())
-	spec := wasmserver.TranscodeBody{Path: st.MediaPath, JobID: "plan", Output: "hls-remux", Container: "mp4", SegmentFormat: "mp4", SegmentSeconds: seconds,
-		VideoStream: &st.VideoStream.Index, AudioStream: &st.AudioStream.Index, VideoCodec: "copy", AudioCodec: "copy"}
+	spec := wasmserver.TranscodeBody{Path: st.MediaPath, JobID: "plan", Container: "mp4", SegmentFormat: "mp4", SegmentSeconds: float64(st.segmentLength()),
+		VideoStream: &st.VideoStream.Index, AudioStream: &st.AudioStream.Index, VideoCodec: "copy"}
+	switch {
+	case isCopy(st.OutputAudioCodec) && r.AllowAudioStreamCopy && st.AudioStream.Index == 1 &&
+		strings.EqualFold(st.VideoStream.Codec, "h264") && strings.EqualFold(st.AudioStream.Codec, "aac"):
+		spec.Output, spec.AudioCodec = "hls-remux", "copy"
+	case strings.EqualFold(st.OutputAudioCodec, "aac") && containsFold([]string{"h264", "hevc", "h265"}, st.VideoStream.Codec):
+		if st.User != nil && !st.User.HasPermission(jf.PermEnableAudioPlaybackTranscoding) {
+			return nil
+		}
+		spec.Output, spec.AudioCodec = "hls-audio", "aac"
+	default:
+		return nil
+	}
 	var durations []float64
 	if err := wasmserver.Call("media.remuxPlan", spec, &durations); err != nil {
 		return nil
 	}
 	return durations
+}
+
+func (st *streamState) playlistID() string {
+	if len(st.remuxDurations) == 0 {
+		return "main"
+	}
+	if isCopy(st.OutputAudioCodec) {
+		return "native"
+	}
+	return "audio"
 }
 
 // variantPlaylist is DynamicHlsController.GetVariantPlaylistInternal.
@@ -659,7 +678,7 @@ func variantPlaylist(c *jf.Ctx, isVideo bool) (*wasmserver.Response, error) {
 		return nil, err
 	}
 	if len(st.remuxDurations) > 0 {
-		return m3u8Response(segmentPlaylist(st.remuxDurations, "mp4", "hls1/native/", queryOf(c).String())), nil
+		return m3u8Response(segmentPlaylist(st.remuxDurations, "mp4", "hls1/"+st.playlistID()+"/", queryOf(c).String())), nil
 	}
 	pl, err := CreateMainPlaylist(hlsSegmentLengthMs(st), deref64(st.RunTimeTicks), st.Req.SegmentContainer, "hls1/main/", queryOf(c).String())
 	if err != nil {
@@ -796,7 +815,7 @@ func hlsSegment(c *jf.Ctx, isVideo bool) (*wasmserver.Response, error) {
 		return nil, jf.BadRequest("Only local files can be transcoded")
 	}
 	// Never serve an encoded segment against a native playlist or vice versa.
-	if (c.Param("playlistId") == "native") != (len(st.remuxDurations) > 0) {
+	if id := c.Param("playlistId"); (id == "native" || id == "audio" || len(st.remuxDurations) > 0) && id != st.playlistID() {
 		return nil, jf.NotFound("Playback plan changed")
 	}
 	if len(st.remuxDurations) > 0 && (segmentID < -1 || segmentID >= len(st.remuxDurations) || !strings.EqualFold(container, "mp4")) {

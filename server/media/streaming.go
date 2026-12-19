@@ -778,7 +778,7 @@ func buildStreamState(c *jf.Ctx, r *streamRequest, isHls bool) (*streamState, er
 		st.OutputVideoBitrate = &vb
 		st.tryStreamCopy()
 		if isHls && isCopy(st.OutputVideoCodec) && st.VideoStream != nil {
-			st.remuxDurations = st.nativeHLSPlan()
+			st.remuxDurations = st.indexedHLSPlan()
 			if len(st.remuxDurations) > 0 {
 				return st, nil
 			}
@@ -1334,6 +1334,9 @@ func (st *streamState) transcodeBody(jobID, output string) *wasmserver.Transcode
 	if output == "hls" {
 		if len(st.remuxDurations) > 0 {
 			b.Output = "hls-remux"
+			if !isCopy(st.OutputAudioCodec) {
+				b.Output = "hls-audio"
+			}
 		}
 		b.Container = "ts"
 		if strings.EqualFold(r.SegmentContainer, "mp4") {
