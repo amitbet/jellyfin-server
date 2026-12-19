@@ -156,6 +156,9 @@ func newFakeLibrary(t *testing.T) *fakeLibrary {
 	l := &fakeLibrary{items: map[string]*library.Item{}, streams: map[string][]model.MediaStream{}, saved: map[string][]model.MediaStream{}}
 	oldItem, oldStreams, oldAtt, oldPath, oldUser, oldSel, oldSeg, oldSave, oldSaveImg := getItem, getStreams, getAttachments, findByPath, getUser, userStreamSelection, hasSegments, saveStreams, saveItemImages
 	getItem = func(id string) (*library.Item, error) { return l.items[id], nil }
+	oldImageItem := getImageItem
+	getImageItem = getItem
+	t.Cleanup(func() { getImageItem = oldImageItem })
 	getStreams = func(id string) ([]model.MediaStream, error) {
 		return append([]model.MediaStream{}, l.streams[id]...), nil
 	}

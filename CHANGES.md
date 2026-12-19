@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.3
+
+- Prepare 400×600 Jellyfin Web movie posters in the background, including local artwork, to reduce delays while browsing and playing videos.
+- Batch movie folder lookups, fetch image metadata in one query and keep tagged posters fresh in the browser cache.
+
 ## 0.1.2
 
 - Give playback priority over library scans, metadata lookups and artwork processing. Background work resumes after pause, stop or a minute without playback updates.

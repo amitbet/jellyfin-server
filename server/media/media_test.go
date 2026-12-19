@@ -787,13 +787,20 @@ func TestWarmMoviePosters(t *testing.T) {
 	if err := library.SaveItem(it); err != nil {
 		t.Fatal(err)
 	}
+	resizes := 0
+	oldResize := imageResize
+	t.Cleanup(func() { imageResize = oldResize })
+	imageResize = func(src wasmserver.ImageSource, w, h, q int, format string) (*wasmserver.ImageResult, error) {
+		resizes++
+		return oldResize(src, w, h, q, format)
+	}
 	downloads := 0
 	netGet = func(url string) ([]byte, string, error) {
 		downloads++
 		if url != posterPreview(it.Images[0].Path) {
 			t.Fatalf("unexpected download %s", url)
 		}
-		return solidPNG(8, 12, color.White), "image/png", nil
+		return solidPNG(500, 750, color.White), "image/png", nil
 	}
 	if _, err := warmMoviePosters(0); err != nil {
 		t.Fatal(err)
@@ -801,7 +808,15 @@ func TestWarmMoviePosters(t *testing.T) {
 	if !blobExists(remoteImageKey(posterPreview(it.Images[0].Path))) {
 		t.Fatal("poster was not prefetched")
 	}
-	mustOK(t)(serveItemImage(ctx("GET", "/?maxWidth=300", map[string]string{"imageType": "Primary"}), it))
+	if resizes != 1 {
+		t.Fatalf("worker resized %d times", resizes)
+	}
+	c := ctx("GET", "/?fillWidth=400&fillHeight=600&quality=96&tag=abc", map[string]string{"imageType": "Primary", "itemId": movieID})
+	c.Req.Headers["accept"] = "image/webp,*/*"
+	r := mustOK(t)(getItemImage(c))
+	if r.Blob == nil || resizes != 1 || r.Headers["Age"] != "" {
+		t.Fatalf("expected cached grid poster, got %+v, resizes %d", r, resizes)
+	}
 	if downloads != 1 {
 		t.Fatalf("expected one background download, got %d", downloads)
 	}

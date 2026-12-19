@@ -7,6 +7,7 @@ package media
 
 import (
 	"math"
+	"strings"
 	"time"
 
 	"github.com/amitbet/dynapp-agent/wasmserver"
@@ -125,27 +126,32 @@ var lastPosterRow int64
 
 func warmMoviePosters(_ int64) (int64, error) {
 	var rows []struct {
-		Seq  int64
-		Path string
+		Seq    int64
+		ItemId string
 	}
-	err := jf.QueryRows(&rows, `SELECT i.rowid AS Seq, i.Path FROM BaseItemImageInfos i
+	err := jf.QueryRows(&rows, `SELECT i.rowid AS Seq, i.ItemId FROM BaseItemImageInfos i
 		JOIN BaseItems b ON b.Id = i.ItemId
-		WHERE i.rowid > ? AND i.ImageType = ? AND i.Path LIKE ? AND b.Type = ?
-		ORDER BY i.rowid LIMIT 16`, lastPosterRow, model.ImagePrimary.Number(), originalArtwork+"%", library.TypeName(model.KindMovie))
+		WHERE i.rowid > ? AND i.ImageType = ? AND b.Type = ?
+		ORDER BY i.rowid LIMIT 1`, lastPosterRow, model.ImagePrimary.Number(), library.TypeName(model.KindMovie))
 	if err != nil || len(rows) == 0 {
 		return 0, err
 	}
-	for _, row := range rows {
-		lastPosterRow = row.Seq
-		preview := posterPreview(row.Path)
-		if blobExists(remoteImageKey(row.Path)) || blobExists(remoteImageKey(preview)) {
-			continue
-		}
-		// Limit background network work to one download per job tick.
-		if _, err := imageSource(preview); err != nil {
-			return 5000, nil
-		}
-		break
+	lastPosterRow = rows[0].Seq
+	it, err := library.GetImageItem(rows[0].ItemId)
+	if err != nil || it == nil {
+		return 100, err
 	}
-	return 250, nil
+	img := itemImage(it, "Primary", 0)
+	if img == nil || (isRemote(img.Path) && !strings.HasPrefix(img.Path, originalArtwork)) {
+		return 100, nil
+	}
+	// Prepare Jellyfin Web's Movies grid on the isolated jobs worker. Keep
+	// one resize per tick so playback can suspend work between posters.
+	w, h := 400, 600
+	o := &imageOptions{FillWidth: &w, FillHeight: &h, Quality: 96, Formats: []model.ImageFormat{model.FormatWebp, model.FormatJpg, model.FormatPng}}
+	path, width, height := moviePosterSource(img, o)
+	if _, err := processImage(path, width, height, img.DateModified, o); err != nil && isRemote(path) {
+		return 5000, nil
+	}
+	return 100, nil
 }

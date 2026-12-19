@@ -51,7 +51,6 @@ package library
 
 import (
 	"strings"
-	"time"
 
 	"github.com/amitbet/jellyfin-server/server/jf"
 	"github.com/amitbet/jellyfin-server/server/model"
@@ -107,30 +106,13 @@ func attachRelations(items []*Item) error {
 			}
 			it.ProviderIDs[p.ProviderId] = p.ProviderValue
 		}
-		var imgs []struct {
-			ItemId       string
-			Path         string
-			DateModified *string
-			ImageType    int
-			Width        int
-			Height       int
-			Blurhash     *string
-		}
+		var imgs []imageRow
 		if err := jf.QueryRows(&imgs, `SELECT ItemId, Path, DateModified, ImageType, Width, Height, Blurhash FROM BaseItemImageInfos WHERE ItemId IN (`+ph+`) ORDER BY rowid`, args...); err != nil {
 			return err
 		}
 		for _, r := range imgs {
 			it := byID[r.ItemId]
-			info := ImageInfo{Path: r.Path, Width: r.Width, Height: r.Height, BlurHash: str(r.Blurhash)}
-			if r.ImageType >= 0 && r.ImageType < len(model.ImageTypeNames) {
-				info.Type = model.ImageTypeNames[r.ImageType]
-			}
-			if t := parseDBTime(r.DateModified); t != nil {
-				info.DateModified = *t
-			} else {
-				info.DateModified = time.Time{}
-			}
-			it.Images = append(it.Images, info)
+			it.Images = append(it.Images, r.info())
 		}
 		var fields []struct {
 			ItemId string
@@ -1085,4 +1067,40 @@ func updatePeople(itemID string, people []PersonInfo) error {
 		}
 	}
 	return nil
+}
+
+type imageRow struct {
+	Type, Name   string
+	ItemId       string
+	Path         string
+	DateModified *string
+	ImageType    int
+	Width        int
+	Height       int
+	Blurhash     *string
+}
+
+func (r imageRow) info() ImageInfo {
+	info := ImageInfo{Path: r.Path, Width: r.Width, Height: r.Height, BlurHash: str(r.Blurhash)}
+	if r.ImageType >= 0 && r.ImageType < len(model.ImageTypeNames) {
+		info.Type = model.ImageTypeNames[r.ImageType]
+	}
+	if t := parseDBTime(r.DateModified); t != nil {
+		info.DateModified = *t
+	}
+	return info
+}
+
+// GetImageItem loads just the fields needed to serve artwork in one query.
+func GetImageItem(id string) (*Item, error) {
+	var rows []imageRow
+	if err := jf.QueryRows(&rows, `SELECT b.Type, b.Name, i.Path, i.DateModified, i.ImageType, i.Width, i.Height
+		FROM BaseItemImageInfos i JOIN BaseItems b ON b.Id=i.ItemId WHERE i.ItemId=? ORDER BY i.rowid`, id); err != nil || len(rows) == 0 {
+		return nil, err
+	}
+	it := &Item{ID: id, Kind: KindOf(rows[0].Type), Name: rows[0].Name}
+	for _, r := range rows {
+		it.Images = append(it.Images, r.info())
+	}
+	return it, nil
 }

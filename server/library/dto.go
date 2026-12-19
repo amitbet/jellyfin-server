@@ -65,6 +65,7 @@ func ToDtos(items []*Item, opts model.DtoOptions, u *jf.User) ([]model.BaseItemD
 		}
 		ctx.userData = m
 	}
+	ctx.preloadMovieParents(visible, opts)
 	out := make([]model.BaseItemDto, 0, len(visible))
 	for _, it := range visible {
 		dto, err := ctx.build(it, opts, u, nil)
@@ -792,6 +793,37 @@ func (c *dtoCtx) extras(it *Item) ([]*Item, error) {
 		return nil, nil
 	}
 	return GetItems(it.ExtraIDs)
+}
+
+// A page of movies can have one folder per title. Batch the first level
+// of inherited artwork instead of loading each folder during DTO creation.
+func (c *dtoCtx) preloadMovieParents(items []*Item, opts model.DtoOptions) {
+	logo, thumb := opts.GetImageLimit("Logo") > 0, opts.GetImageLimit("Thumb") > 0
+	if !logo && !thumb {
+		return
+	}
+	var ids []string
+	for _, it := range items {
+		if it.Kind != model.KindMovie || ((!logo || it.GetImage("Logo", 0) != nil) && (!thumb || it.GetImage("Thumb", 0) != nil)) {
+			continue
+		}
+		id := NormalizeID(it.DisplayParentID())
+		if _, ok := c.items[id]; !ok && id != "" && id != PlaceholderID {
+			c.items[id] = nil
+			ids = append(ids, id)
+		}
+	}
+	parents, err := GetItems(ids)
+	if err != nil {
+		// Leave individual lookups available if a batch fails.
+		for _, id := range ids {
+			delete(c.items, id)
+		}
+		return
+	}
+	for _, parent := range parents {
+		c.items[parent.ID] = parent
+	}
 }
 
 // imageDisplayParent is DtoService.GetImageDisplayParent.

@@ -483,7 +483,6 @@ func imageResult(c *jf.Ctx, pi *processedImage, tag string, dlna bool) *wasmserv
 		mime = "image/jpeg"
 	}
 	h["Content-Type"] = mime
-	h["Age"] = strconv.FormatInt(int64(time.Since(pi.modified).Seconds()+0.5), 10)
 	h["Vary"] = "Accept"
 	h["Content-Disposition"] = "attachment"
 	var cache time.Duration
@@ -549,36 +548,44 @@ func serveItemImage(c *jf.Ctx, it *library.Item) (*wasmserver.Response, error) {
 	if img == nil {
 		return nil, jf.NotFound(it.Name + " does not have an image of type " + string(t))
 	}
-	// The background worker fills missing BlurHashes. Computing one here
-	// would hold up the next video segment on the serialized request worker.
-	// Keep full-size art for detail views and downloads. Grid requests
-	// share a smaller source, including posters saved by older releases.
-	if it.Kind == model.KindMovie && t == model.ImagePrimary && strings.HasPrefix(img.Path, originalArtwork) {
-		bounds := imaging.Size{Width: img.Width, Height: img.Height}
-		if bounds.Width <= 0 || bounds.Height <= 0 {
-			bounds = imaging.Size{Width: 1000, Height: 1500}
-		}
-		size := NewImageSize(o, bounds)
-		if size.Width > 0 && size.Width <= 500 && size.Width < bounds.Width && !blobExists(remoteImageKey(img.Path)) {
-			preview, err := processImage(posterPreview(img.Path), 0, 0, img.DateModified, o)
-			if err == nil {
-				return imageResult(c, preview, tag, true), nil
-			}
-		}
+	path, w, h := img.Path, img.Width, img.Height
+	if it.Kind == model.KindMovie && t == model.ImagePrimary {
+		path, w, h = moviePosterSource(img, o)
 	}
-	pi, err := processImage(img.Path, img.Width, img.Height, img.DateModified, o)
+	pi, err := processImage(path, w, h, img.DateModified, o)
+	if err != nil && path != img.Path {
+		// A failed preview can still fall back to the full-size artwork.
+		pi, err = processImage(img.Path, img.Width, img.Height, img.DateModified, o)
+	}
 	if err != nil {
 		return nil, err
 	}
 	return imageResult(c, pi, tag, true), nil
 }
 
+// Use the same source for background resizing and foreground requests.
+func moviePosterSource(img *library.ImageInfo, o *imageOptions) (string, int, int) {
+	if strings.HasPrefix(img.Path, originalArtwork) {
+		bounds := imaging.Size{Width: img.Width, Height: img.Height}
+		if bounds.Width <= 0 || bounds.Height <= 0 {
+			bounds = imaging.Size{Width: 1000, Height: 1500}
+		}
+		size := NewImageSize(o, bounds)
+		if size.Width > 0 && size.Width <= 500 && size.Width < bounds.Width && !blobExists(remoteImageKey(img.Path)) {
+			return posterPreview(img.Path), 0, 0
+		}
+	}
+	return img.Path, img.Width, img.Height
+}
+
+var getImageItem = library.GetImageItem
+
 func getItemImage(c *jf.Ctx) (*wasmserver.Response, error) {
 	id := jf.FormatID(c.Param("itemId"))
 	if id == "" {
 		return nil, jf.NotFound("Item not found")
 	}
-	it, err := getItem(id)
+	it, err := getImageItem(id)
 	if err != nil {
 		return nil, err
 	}
