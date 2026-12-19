@@ -11,6 +11,8 @@ import (
 
 	"github.com/amitbet/dynapp-agent/wasmserver"
 
+	"github.com/amitbet/jellyfin-server/server/cmd/devserver/devhost"
+	"github.com/amitbet/jellyfin-server/server/jf"
 	"github.com/amitbet/jellyfin-server/server/library"
 	"github.com/amitbet/jellyfin-server/server/media/imaging"
 	"github.com/amitbet/jellyfin-server/server/model"
@@ -748,5 +750,65 @@ func TestMediaSourceInfoDefaults(t *testing.T) {
 	tr, _ := json.Marshal(model.AudioCodecNotSupported | model.ContainerNotSupported)
 	if string(tr) != `["ContainerNotSupported","AudioCodecNotSupported"]` {
 		t.Fatalf("%s", tr)
+	}
+}
+
+func TestMoviePosterPreview(t *testing.T) {
+	newFakeHost(t)
+	it := newFakeLibrary(t).addMovie("/media/movie.mkv", nil)
+	path := originalArtwork + "poster.jpg"
+	it.Images = []library.ImageInfo{{Path: path, Type: "Primary", Width: 2000, Height: 3000}}
+	previous := netGet
+	t.Cleanup(func() { netGet = previous })
+	var downloads []string
+	netGet = func(url string) ([]byte, string, error) {
+		downloads = append(downloads, url)
+		return previous(url)
+	}
+	for _, query := range []string{"?fillWidth=220&fillHeight=330", "?maxWidth=300", "?maxWidth=900"} {
+		mustOK(t)(getItemImage(ctx("GET", "/"+query, map[string]string{"itemId": movieID, "imageType": "Primary"})))
+	}
+	if len(downloads) != 2 || downloads[0] != "https://image.tmdb.org/t/p/w500/poster.jpg" || downloads[1] != path {
+		t.Fatalf("unexpected poster downloads %v", downloads)
+	}
+}
+
+func TestWarmMoviePosters(t *testing.T) {
+	host, err := devhost.New(t.TempDir(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	previousHost, previousGet, previousRow := wasmserver.TestHost, netGet, lastPosterRow
+	t.Cleanup(func() {
+		wasmserver.TestHost, netGet, lastPosterRow = previousHost, previousGet, previousRow
+		host.DB.Close()
+	})
+	wasmserver.TestHost = host.Call
+	lastPosterRow = 0
+	if err := jf.OnStart(&wasmserver.HookContext{}); err != nil {
+		t.Fatal(err)
+	}
+	it := &library.Item{ID: movieID, Kind: model.KindMovie, Name: "Movie", Path: "/media/movie.mkv"}
+	it.Images = []library.ImageInfo{{Path: originalArtwork + "poster.jpg", Type: "Primary"}, {Path: originalArtwork + "other.jpg", Type: "Backdrop"}}
+	if err := library.SaveItem(it); err != nil {
+		t.Fatal(err)
+	}
+	downloads := 0
+	netGet = func(url string) ([]byte, string, error) {
+		downloads++
+		if url != posterPreview(it.Images[0].Path) {
+			t.Fatalf("unexpected download %s", url)
+		}
+		return solidPNG(8, 12, color.White), "image/png", nil
+	}
+	if _, err := warmMoviePosters(0); err != nil {
+		t.Fatal(err)
+	}
+	if !blobExists(remoteImageKey(posterPreview(it.Images[0].Path))) {
+		t.Fatal("poster was not prefetched")
+	}
+	mustOK(t)(serveItemImage(ctx("GET", "/?maxWidth=300", map[string]string{"imageType": "Primary"}), it))
+	if downloads != 1 {
+		t.Fatalf("expected one background download, got %d", downloads)
 	}
 }

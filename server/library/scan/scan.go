@@ -253,7 +253,7 @@ func queueRefresh(itemID, libraryID, mode string, replaceMeta, replaceImages boo
 
 func queueRemote(itemID, libraryID string, replace bool) error {
 	_, err := jf.Exec(`INSERT INTO ScanRemote (ItemId, LibraryId, Seq, ReplaceAll) VALUES (?, ?, ?, ?)
-		ON CONFLICT(ItemId) DO UPDATE SET ReplaceAll = MAX(ReplaceAll, excluded.ReplaceAll)`, itemID, libraryID, nextSeq(), jf.B(replace))
+		ON CONFLICT(ItemId) DO UPDATE SET LibraryId = excluded.LibraryId, ReplaceAll = MAX(ReplaceAll, excluded.ReplaceAll)`, itemID, libraryID, nextSeq(), jf.B(replace))
 	return err
 }
 
@@ -518,6 +518,7 @@ func walkFolder(seq int64, libraryID, folderID, path string, full bool) error {
 		byID[e.ID] = e
 	}
 	var save, refresh []*library.Item
+	var retryPosters []string
 	var subfolders []*library.Item
 	keep := map[string]bool{}
 	added, updated := 0, 0
@@ -545,6 +546,10 @@ func walkFolder(seq int64, libraryID, folderID, path string, full bool) error {
 			}
 			if changed || full || old.DateLastRefreshed == nil {
 				refresh = append(refresh, old)
+			} else if old.Kind == model.KindMovie && !old.IsLocked && opts.EnableInternetProviders {
+				if img := old.GetImage("Primary", 0); img == nil || img.IsDynamicImage() {
+					retryPosters = append(retryPosters, old.ID)
+				}
 			}
 			it = old
 		}
@@ -566,6 +571,13 @@ func walkFolder(seq int64, libraryID, folderID, path string, full bool) error {
 		}
 		if len(removed) > 0 {
 			if err := library.DeleteItem(removed...); err != nil {
+				return err
+			}
+		}
+		// A NULL LibraryId marks a poster-only retry. Regular refreshes
+		// always supply a string (including "" for individual requests).
+		for _, id := range retryPosters {
+			if _, err := jf.Exec(`INSERT OR IGNORE INTO ScanRemote (ItemId, Seq) VALUES (?, ?)`, id, nextSeq()); err != nil {
 				return err
 			}
 		}

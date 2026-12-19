@@ -378,3 +378,52 @@ func TestRemoteMetadataAfterScan(t *testing.T) {
 		t.Errorf("person %+v", al)
 	}
 }
+
+func TestRescanRepairsOnlyMissingMoviePoster(t *testing.T) {
+	e := setup(t)
+	p := filepath.Join(e.media, "Movies")
+	write(t, filepath.Join(p, "Heat (1995)", "Heat (1995).mkv"), "")
+	opts := model.NewLibraryOptions()
+	opts.EnableInternetProviders = true
+	opts.PathInfos = []model.MediaPathInfo{{Path: p}}
+	if err := library.AddVirtualFolder("Movies", model.CollectionMovies, opts, false); err != nil {
+		t.Fatal(err)
+	}
+	scan.GrabVideoFrame = func(id, path string, at float64, stream int, kind string) string {
+		return "blob:" + library.DynamicImageKey(id, kind)
+	}
+	previous := tmdb.Requester
+	t.Cleanup(func() { tmdb.Requester = previous })
+	calls := 0
+	tmdb.Requester = func(u string) (int, []byte, map[string]string, error) {
+		calls++
+		if strings.Contains(u, "/search/movie") {
+			return 200, []byte(`{"results":[{"id":949}]}`), nil, nil
+		}
+		if calls == 2 {
+			return 200, []byte(`{"id":949,"title":"Heat","overview":"Original"}`), nil, nil
+		}
+		return 200, []byte(`{"id":949,"title":"Other","overview":"Changed","poster_path":"/heat.jpg","images":{"posters":[]}}`), nil, nil
+	}
+	run := func() {
+		e.runScan()
+		if _, err := jf.OnJob(&wasmserver.HookContext{Now: time.Now().UnixMilli()}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run()
+	heat := e.find(model.KindMovie, "Heat")
+	if heat == nil || !heat.HasImage("Primary") || !heat.GetImage("Primary", 0).IsDynamicImage() {
+		t.Fatalf("expected frame before retry, got %+v", heat)
+	}
+	run()
+	heat = e.find(model.KindMovie, "Heat")
+	if heat == nil || heat.Overview != "Original" || !heat.HasImage("Primary") || heat.GetImage("Primary", 0).Path != tmdb.ImageBaseURL+"original/heat.jpg" {
+		t.Fatalf("expected repaired poster with preserved metadata, got %+v", heat)
+	}
+	before := calls
+	run()
+	if calls != before {
+		t.Fatal("unchanged movie with a poster fetched again")
+	}
+}

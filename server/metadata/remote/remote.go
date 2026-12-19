@@ -74,7 +74,7 @@ func run(nowMs int64) (int64, error) {
 		var rl *tmdb.ErrRateLimited
 		switch {
 		case err == nil:
-			_, _ = jf.Exec(`DELETE FROM ScanRemote WHERE ItemId = ?`, r.ItemId)
+			_, _ = jf.Exec(`DELETE FROM ScanRemote WHERE ItemId = ? AND LibraryId IS ? AND ReplaceAll = ?`, r.ItemId, r.LibraryId, r.ReplaceAll)
 		case errors.Is(err, errPostpone):
 			_, _ = jf.Exec(`UPDATE ScanRemote SET NotBefore = ?, Seq = ? WHERE ItemId = ?`, nowMs+5000, nowFn().UnixNano(), r.ItemId)
 		case errors.As(err, &rl):
@@ -169,7 +169,10 @@ func refreshOne(c *tmdb.Client, r row) error {
 	if err != nil || it == nil || it.IsLocked {
 		return err
 	}
-	opts, _ := library.LibraryOptionsFor(it)
+	opts, err := library.LibraryOptionsFor(it)
+	if err != nil {
+		return err
+	}
 	if !fetcherEnabled(opts, it.Kind) {
 		return nil
 	}
@@ -183,6 +186,25 @@ func refreshOne(c *tmdb.Client, r row) error {
 	}
 	if !res.HasMetadata {
 		return nil
+	}
+	if r.LibraryId == nil {
+		// A scan retry must preserve edits made while TMDb was responding.
+		return library.InTx(func() error {
+			current, err := library.GetItem(r.ItemId)
+			if err != nil || current == nil || current.IsLocked {
+				return err
+			}
+			if img := current.GetImage("Primary", 0); img != nil && !img.IsDynamicImage() {
+				return nil
+			}
+			for _, image := range tmdb.OrderByLanguage(res.Images, info.Language) {
+				if image.Type == "Primary" && image.URL != "" {
+					applyImages(current, &tmdb.Result{Images: []tmdb.RemoteImage{image}}, false)
+					return library.SaveImages(current.ID, current.Images)
+				}
+			}
+			return nil
+		})
 	}
 	replace := bool(r.ReplaceAll) || it.Data.Extra["HasNfo"] != "true"
 	people := Apply(it, res, replace, bool(r.ReplaceAll))

@@ -1,6 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.1.1
+
+- Retry missing movie posters and frame grabs during regular library scans. Use TMDb's default poster when the language-filtered list is empty.
+- Cache smaller TMDb posters in the background for movie grids and keep full-resolution images available for larger views.
+
+## 0.1.0
 
 - Password hashing (PBKDF2-SHA512) runs on the host through `host.crypto.pbkdf2` with
   `hash: "SHA-512"` after a one-time known-answer check: sign-in and password changes drop from

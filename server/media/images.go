@@ -23,6 +23,7 @@ import (
 	"github.com/amitbet/jellyfin-server/server/jf"
 	"github.com/amitbet/jellyfin-server/server/library"
 	"github.com/amitbet/jellyfin-server/server/media/imaging"
+	"github.com/amitbet/jellyfin-server/server/metadata/tmdb"
 	"github.com/amitbet/jellyfin-server/server/model"
 )
 
@@ -90,7 +91,11 @@ var (
 		return err
 	}
 	netGet = func(url string) ([]byte, string, error) {
-		resp, err := wasmserver.Net.Request(wasmserver.NetRequest{URL: url, Method: "GET", TimeoutMs: 20000})
+		timeout := 20000
+		if strings.HasPrefix(url, previewArtwork) {
+			timeout = 3000
+		}
+		resp, err := wasmserver.Net.Request(wasmserver.NetRequest{URL: url, Method: "GET", TimeoutMs: timeout})
 		if err != nil {
 			return nil, "", err
 		}
@@ -113,6 +118,17 @@ func isRemote(p string) bool {
 	return strings.HasPrefix(l, "http://") || strings.HasPrefix(l, "https://")
 }
 
+const originalArtwork = tmdb.ImageBaseURL + "original/"
+const previewArtwork = tmdb.ImageBaseURL + "w500/"
+
+func posterPreview(path string) string {
+	return previewArtwork + strings.TrimPrefix(path, originalArtwork)
+}
+
+func remoteImageKey(path string) string {
+	return blobKey("media/imgcache/remote/" + jf.MD5ID(path))
+}
+
 // imageSource resolves an image path to a host image source; remote URLs
 // are downloaded once into the blob cache (LibraryManager.ConvertImageToLocal).
 func imageSource(p string) (wasmserver.ImageSource, error) {
@@ -120,8 +136,13 @@ func imageSource(p string) (wasmserver.ImageSource, error) {
 	case strings.HasPrefix(p, blobPathPrefix):
 		return wasmserver.ImageSource{Blob: strings.TrimPrefix(p, blobPathPrefix)}, nil
 	case isRemote(p):
-		key := blobKey("media/imgcache/remote/" + jf.MD5ID(p))
-		if !blobExists(key) {
+		key := remoteImageKey(p)
+		preview := strings.HasPrefix(p, previewArtwork)
+		cached := blobExists
+		if preview {
+			cached = imageCacheHit
+		}
+		if !cached(key) {
 			data, ct, err := netGet(p)
 			if err != nil {
 				return wasmserver.ImageSource{}, err
@@ -131,6 +152,9 @@ func imageSource(p string) (wasmserver.ImageSource, error) {
 			}
 			if err := blobPut(key, data, ct); err != nil {
 				return wasmserver.ImageSource{}, err
+			}
+			if preview {
+				imageCacheAdd(key, len(data))
 			}
 		}
 		return wasmserver.ImageSource{Blob: key}, nil
@@ -527,6 +551,21 @@ func serveItemImage(c *jf.Ctx, it *library.Item) (*wasmserver.Response, error) {
 	}
 	if img.BlurHash == "" && !isRemote(img.Path) {
 		defer func() { _ = BlurHash(it, *img) }()
+	}
+	// Keep full-size art for detail views and downloads. Grid requests
+	// share a smaller source, including posters saved by older releases.
+	if it.Kind == model.KindMovie && t == model.ImagePrimary && strings.HasPrefix(img.Path, originalArtwork) {
+		bounds := imaging.Size{Width: img.Width, Height: img.Height}
+		if bounds.Width <= 0 || bounds.Height <= 0 {
+			bounds = imaging.Size{Width: 1000, Height: 1500}
+		}
+		size := NewImageSize(o, bounds)
+		if size.Width > 0 && size.Width <= 500 && size.Width < bounds.Width && !blobExists(remoteImageKey(img.Path)) {
+			preview, err := processImage(posterPreview(img.Path), 0, 0, img.DateModified, o)
+			if err == nil {
+				return imageResult(c, preview, tag, true), nil
+			}
+		}
 	}
 	pi, err := processImage(img.Path, img.Width, img.Height, img.DateModified, o)
 	if err != nil {

@@ -334,6 +334,10 @@ func (c *Client) movieMetadata(info LookupInfo) (*Result, error) {
 	if m.Videos != nil {
 		res.Trailers = trailers(m.Videos.Results)
 	}
+	// The language-filtered images list can omit the movie's default poster.
+	if (m.Images == nil || len(m.Images.Posters) == 0) && m.PosterPath != "" {
+		res.Images = append(res.Images, RemoteImage{URL: ImageURL(c.Config.PosterSize, m.PosterPath), Type: "Primary"})
+	}
 	if m.Images != nil {
 		res.Images = append(res.Images, convertImages(m.Images.Posters, c.Config.PosterSize, "Primary", info.Language)...)
 		res.Images = append(res.Images, convertImages(m.Images.Backdrops, c.Config.BackdropSize, "Backdrop", info.Language)...)

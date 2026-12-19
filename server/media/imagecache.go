@@ -12,7 +12,9 @@ import (
 	"github.com/amitbet/dynapp-agent/wasmserver"
 
 	"github.com/amitbet/jellyfin-server/server/jf"
+	"github.com/amitbet/jellyfin-server/server/library"
 	"github.com/amitbet/jellyfin-server/server/media/imaging"
+	"github.com/amitbet/jellyfin-server/server/model"
 )
 
 // ImageCacheMaxBytes caps the resized-image cache (a var for tests).
@@ -22,6 +24,7 @@ var ImageCacheMaxBytes int64 = 512 << 20
 const imageCacheTouchEvery = time.Hour
 
 func init() {
+	jf.AddJob(&jf.Job{Name: "Movie poster cache", Hidden: true, Run: warmMoviePosters})
 	jf.AddMigration("0501_media_imagecache", `CREATE TABLE IF NOT EXISTS _ImageCache (Key TEXT PRIMARY KEY, Size INTEGER NOT NULL, LastUsed INTEGER NOT NULL)`,
 		`CREATE INDEX IF NOT EXISTS IX_ImageCache_LastUsed ON _ImageCache (LastUsed)`)
 }
@@ -114,4 +117,35 @@ func imageCacheAdd(key string, size int) {
 			excess -= r.Size
 		}
 	}
+}
+
+// Walk existing and newly inserted poster rows once per jobs runtime.
+// A failed prefetch leaves the normal on-demand fetch available.
+var lastPosterRow int64
+
+func warmMoviePosters(_ int64) (int64, error) {
+	var rows []struct {
+		Seq  int64
+		Path string
+	}
+	err := jf.QueryRows(&rows, `SELECT i.rowid AS Seq, i.Path FROM BaseItemImageInfos i
+		JOIN BaseItems b ON b.Id = i.ItemId
+		WHERE i.rowid > ? AND i.ImageType = ? AND i.Path LIKE ? AND b.Type = ?
+		ORDER BY i.rowid LIMIT 16`, lastPosterRow, model.ImagePrimary.Number(), originalArtwork+"%", library.TypeName(model.KindMovie))
+	if err != nil || len(rows) == 0 {
+		return 0, err
+	}
+	for _, row := range rows {
+		lastPosterRow = row.Seq
+		preview := posterPreview(row.Path)
+		if blobExists(remoteImageKey(row.Path)) || blobExists(remoteImageKey(preview)) {
+			continue
+		}
+		// Limit background network work to one download per job tick.
+		if _, err := imageSource(preview); err != nil {
+			return 5000, nil
+		}
+		break
+	}
+	return 250, nil
 }
