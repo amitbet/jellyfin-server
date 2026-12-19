@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.11
+
+- Fix the black screen and persistent loading spinner when Jellyfin Web starts HLS playback or resumes a movie.
+
 ## 0.1.10
 
 - Load cast and crew in batches on item pages. Fetch smaller TMDb portraits, posters and backdrops when they fit the requested size, and skip unnecessary image conversions.

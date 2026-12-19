@@ -10,6 +10,7 @@
 //
 // Standalone: needs only Node 22+, Go and tar. The Go SDK comes from the
 // go.mod `replace` path, which must exist.
+import { repairHlsWorker } from "./scripts/hls-worker.mjs";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
@@ -108,7 +109,7 @@ try {
 async function webZip() {
   const cache = join(tmpdir(), "dynapp-jellyfin-server-cache");
   await mkdir(cache, { recursive: true });
-  const zipPath = join(cache, `jellyfin-web-${WEB.version}-${WEB.sha256.slice(0, 12)}-nocjk.zip`);
+  const zipPath = join(cache, `jellyfin-web-${WEB.version}-${WEB.sha256.slice(0, 12)}-nocjk-worker1.zip`);
   if (existsSync(zipPath)) {
     await checkWebZipSize(zipPath);
     return zipPath;
@@ -141,6 +142,7 @@ async function webZip() {
       }
       entries.push({ name, data: await readFile(file) });
     }
+    repairHlsWorker(entries);
     const tmp = `${zipPath}.part`;
     await writeFile(tmp, zip(entries));
     await checkWebZipSize(tmp);
@@ -239,7 +241,8 @@ async function notices() {
     "Corresponding source:",
     "  - Jellyfin server 10.11.11 (ported): https://github.com/jellyfin/jellyfin/tree/v10.11.11",
     "  - jellyfin-web 10.11.11 (web.zip): https://github.com/jellyfin/jellyfin-web/tree/v10.11.11",
-    "    unmodified, except that the CJK Noto Sans font subsets (noto-sans-{jp,kr,sc,tc,hk}-*.woff2)",
+    "    HLS worker bootstrap and asset URLs repaired in scripts/hls-worker.mjs.",
+    "    The CJK Noto Sans font subsets (noto-sans-{jp,kr,sc,tc,hk}-*.woff2)",
     "    are left out to fit the package size limit; browsers use system fonts for CJK text.",
     `    built from ${WEB.url}`,
     `    sha256 ${WEB.sha256}`,

@@ -10,6 +10,10 @@ the behavior with the linked Go implementation and check the cases listed
 here. If upstream solves the same problem, record which local workaround
 can be retired and what still depends on the host.
 
+## 0.1.11
+
+- **Web HLS startup** — The 10.11.11 portable web bundle loses its webpack module binding inside the hls.js Blob worker. The [packaging repair](../scripts/hls-worker.mjs) restores the binding and updates the chunk and runtime URLs. Building a fresh web archive checks the worker init reply in an isolated scope. On an upstream update, remove the repair if the unmodified worker passes this check. The server API is unchanged.
+
 ## 0.1.10
 
 - **Item details and artwork** — `DtoService.AttachPeople`, `ImageProcessor`.
