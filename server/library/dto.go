@@ -299,33 +299,34 @@ func (c *dtoCtx) attachPeople(dto *model.BaseItemDto, it *Item, u *jf.User) erro
 		return rank(a.Type) < rank(b.Type)
 	})
 	dto.People = []model.BaseItemPerson{}
-	persons := map[string]*Item{}
+	// Fetch cast and crew in batches. Cache missing IDs as well so repeated
+	// credits and other items on the same page don't repeat the lookup.
+	var ids []string
 	for _, p := range people {
-		key := strings.ToLower(p.Name)
-		if _, ok := persons[key]; ok {
-			continue
+		id := ByNameID(model.KindPerson, p.Name)
+		if _, known := c.items[id]; !known {
+			ids = append(ids, id)
+			c.items[id] = nil
 		}
-		person, _ := GetItem(ByNameID(model.KindPerson, p.Name))
-		if person != nil && u != nil && !IsVisible(person, u) {
-			person = nil
-		}
-		persons[key] = person
+	}
+	persons, err := GetItems(ids)
+	if err != nil {
+		return err
+	}
+	for _, person := range persons {
+		c.items[person.ID] = person
 	}
 	for _, p := range people {
-		bp := model.BaseItemPerson{Name: p.Name, Role: p.Role, Type: p.Type}
+		bp := model.BaseItemPerson{Id: ByNameID(model.KindPerson, p.Name), Name: p.Name, Role: p.Role, Type: p.Type}
 		if bp.Type == "" {
 			bp.Type = "Unknown"
 		}
-		person := persons[strings.ToLower(p.Name)]
-		if person == nil {
-			// Jellyfin only lists people whose Person item exists; the
-			// scanner creates them (ValidateItemsByName). Keep the id
-			// stable so clients can still link to them.
-			bp.Id = ByNameID(model.KindPerson, p.Name)
+		person := c.items[bp.Id]
+		if person == nil || !IsVisible(person, u) {
+			// Keep a stable link without exposing the person's artwork.
 			dto.People = append(dto.People, bp)
 			continue
 		}
-		bp.Id = person.ID
 		if img := person.GetImage("Primary", 0); img != nil {
 			tag := ImageTag(person, *img)
 			bp.PrimaryImageTag = tag

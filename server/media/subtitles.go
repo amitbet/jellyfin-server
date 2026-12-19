@@ -251,7 +251,7 @@ func ParseAss(text string) []TrackEvent {
 // parseSubtitle dispatches on the input format; ok=false means the format
 // needs the host to convert it.
 func parseSubtitle(data []byte, format string) ([]TrackEvent, bool) {
-	text := decodeText(data)
+	text := decodeText(data, "")
 	switch strings.ToLower(format) {
 	case "srt", "subrip":
 		return ParseSrt(text), true
@@ -263,9 +263,8 @@ func parseSubtitle(data []byte, format string) ([]TrackEvent, bool) {
 	return nil, false
 }
 
-// decodeText is the CharsetDetector step: UTF-8 (with or without BOM),
-// UTF-16 with BOM, else Windows-1252.
-func decodeText(b []byte) string {
+// Prefer Unicode. Only use the track language to choose a legacy code page.
+func decodeText(b []byte, language string) string {
 	switch {
 	case bytes.HasPrefix(b, []byte{0xEF, 0xBB, 0xBF}):
 		return string(b[3:])
@@ -284,7 +283,13 @@ func decodeText(b []byte) string {
 	if utf8.Valid(b) {
 		return string(b)
 	}
-	if s, err := charmap.Windows1252.NewDecoder().Bytes(b); err == nil {
+	fallback := charmap.Windows1252
+	base, _, _ := strings.Cut(strings.ReplaceAll(strings.TrimSpace(language), "_", "-"), "-")
+	switch strings.ToLower(base) {
+	case "he", "heb", "iw", "hebrew":
+		fallback = charmap.Windows1255
+	}
+	if s, err := fallback.NewDecoder().Bytes(b); err == nil {
 		return string(s)
 	}
 	return string(b)
@@ -429,7 +434,7 @@ func subtitleSource(ms *model.MediaSourceInfo, s *model.MediaStream) ([]byte, st
 		if err != nil {
 			return nil, "", err
 		}
-		return []byte(decodeText(data)), format, nil
+		return []byte(decodeText(data, s.Language)), format, nil
 	}
 	if strings.HasPrefix(s.Path, blobPathPrefix) {
 		return nil, "", jf.BadRequest("Unsupported subtitle format: " + format)

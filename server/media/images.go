@@ -92,7 +92,7 @@ var (
 	}
 	netGet = func(url string) ([]byte, string, error) {
 		timeout := 20000
-		if strings.HasPrefix(url, previewArtwork) {
+		if isArtworkPreview(url) {
 			timeout = 3000
 		}
 		resp, err := wasmserver.Net.Request(wasmserver.NetRequest{URL: url, Method: "GET", TimeoutMs: timeout})
@@ -119,10 +119,9 @@ func isRemote(p string) bool {
 }
 
 const originalArtwork = tmdb.ImageBaseURL + "original/"
-const previewArtwork = tmdb.ImageBaseURL + "w500/"
 
-func posterPreview(path string) string {
-	return previewArtwork + strings.TrimPrefix(path, originalArtwork)
+func isArtworkPreview(path string) bool {
+	return strings.HasPrefix(path, tmdb.ImageBaseURL) && !strings.HasPrefix(path, originalArtwork)
 }
 
 func remoteImageKey(path string) string {
@@ -137,7 +136,7 @@ func imageSource(p string) (wasmserver.ImageSource, error) {
 		return wasmserver.ImageSource{Blob: strings.TrimPrefix(p, blobPathPrefix)}, nil
 	case isRemote(p):
 		key := remoteImageKey(p)
-		preview := strings.HasPrefix(p, previewArtwork)
+		preview := isArtworkPreview(p)
 		cached := blobExists
 		if preview {
 			cached = imageCacheHit
@@ -222,7 +221,7 @@ func (o *imageOptions) defaultWithoutSize(p string) bool {
 // HasDefaultOptions is ImageProcessingOptions.HasDefaultOptions(path, size).
 func (o *imageOptions) HasDefaultOptions(p string, size *imaging.Size) bool {
 	if size == nil {
-		return o.defaultWithoutSize(p) && o.Width == nil && o.Height == nil && o.MaxWidth == nil && o.MaxHeight == nil
+		return o.defaultWithoutSize(p) && o.Width == nil && o.Height == nil && o.MaxWidth == nil && o.MaxHeight == nil && o.FillWidth == nil && o.FillHeight == nil
 	}
 	if !o.defaultWithoutSize(p) {
 		return false
@@ -312,6 +311,9 @@ func imageCacheKey(p string, o *imageOptions, size imaging.Size, modified time.T
 
 // processImage is ImageProcessor.ProcessImage.
 func processImage(p string, width, height int, modified time.Time, o *imageOptions) (*processedImage, error) {
+	// Remote blob keys have no file extension. Keep the source name for
+	// format negotiation so compatible images can pass through unchanged.
+	sourceName := p
 	mime := MimeType(p)
 	if isRemote(p) {
 		src, err := imageSource(p)
@@ -327,7 +329,7 @@ func processImage(p string, width, height int, modified time.Time, o *imageOptio
 	if width > 0 && height > 0 {
 		orig = &imaging.Size{Width: width, Height: height}
 	}
-	if o.HasDefaultOptions(p, orig) {
+	if o.HasDefaultOptions(sourceName, orig) {
 		return &processedImage{originalResponse(p, mime), mime, modified}, nil
 	}
 	src, err := imageSource(p)
@@ -340,12 +342,12 @@ func processImage(p string, width, height int, modified time.Time, o *imageOptio
 			return &processedImage{originalResponse(p, mime), mime, modified}, nil
 		}
 		orig = &imaging.Size{Width: w, Height: h}
-		if o.HasDefaultOptions(p, orig) {
+		if o.HasDefaultOptions(sourceName, orig) {
 			return &processedImage{originalResponse(p, mime), mime, modified}, nil
 		}
 	}
 	transparent := false
-	switch strings.ToLower(pathExt(p)) {
+	switch strings.ToLower(pathExt(sourceName)) {
 	case ".png", ".webp", ".gif", ".svg":
 		transparent = true
 	}
@@ -548,10 +550,7 @@ func serveItemImage(c *jf.Ctx, it *library.Item) (*wasmserver.Response, error) {
 	if img == nil {
 		return nil, jf.NotFound(it.Name + " does not have an image of type " + string(t))
 	}
-	path, w, h := img.Path, img.Width, img.Height
-	if it.Kind == model.KindMovie && t == model.ImagePrimary {
-		path, w, h = moviePosterSource(img, o)
-	}
+	path, w, h := artworkSource(it.Kind, img, o)
 	pi, err := processImage(path, w, h, img.DateModified, o)
 	if err != nil && path != img.Path {
 		// A failed preview can still fall back to the full-size artwork.
@@ -564,18 +563,49 @@ func serveItemImage(c *jf.Ctx, it *library.Item) (*wasmserver.Response, error) {
 }
 
 // Use the same source for background resizing and foreground requests.
-func moviePosterSource(img *library.ImageInfo, o *imageOptions) (string, int, int) {
+func artworkSource(kind string, img *library.ImageInfo, o *imageOptions) (string, int, int) {
 	if strings.HasPrefix(img.Path, originalArtwork) {
-		bounds := imaging.Size{Width: img.Width, Height: img.Height}
-		if bounds.Width <= 0 || bounds.Height <= 0 {
-			bounds = imaging.Size{Width: 1000, Height: 1500}
-		}
-		size := NewImageSize(o, bounds)
-		if size.Width > 0 && size.Width <= 500 && size.Width < bounds.Width && !blobExists(remoteImageKey(img.Path)) {
-			return posterPreview(img.Path), 0, 0
+		if variant := artworkVariant(kind, img, o); variant != "" && !blobExists(remoteImageKey(img.Path)) {
+			// The original dimensions don't describe the CDN rendition.
+			return tmdb.ImageBaseURL + variant + "/" + strings.TrimPrefix(img.Path, originalArtwork), 0, 0
 		}
 	}
 	return img.Path, img.Width, img.Height
+}
+
+// TMDb offers different sizes for each artwork type. Use a typical aspect
+// ratio for unsized metadata, but never substitute a preview for a full view.
+func artworkVariant(kind string, img *library.ImageInfo, o *imageOptions) string {
+	bounds := imaging.Size{Width: img.Width, Height: img.Height}
+	if bounds.Width <= 0 || bounds.Height <= 0 {
+		bounds = imaging.Size{Width: 1000, Height: 1500}
+		if img.Type == "Backdrop" {
+			bounds = imaging.Size{Width: 3840, Height: 2160}
+		}
+	}
+	size := NewImageSize(o, bounds)
+	if size.Width <= 0 || size.Height <= 0 || size.Width >= bounds.Width || size.Height >= bounds.Height {
+		return ""
+	}
+	switch {
+	case img.Type == "Primary" && kind == model.KindMovie:
+		if size.Width <= 500 {
+			return "w500"
+		}
+		if size.Width <= 780 {
+			return "w780"
+		}
+	case img.Type == "Primary" && kind == model.KindPerson:
+		if size.Width <= 185 {
+			return "w185"
+		}
+		if size.Height <= 632 {
+			return "h632"
+		}
+	case img.Type == "Backdrop" && size.Width <= 1280:
+		return "w1280"
+	}
+	return ""
 }
 
 var getImageItem = library.GetImageItem

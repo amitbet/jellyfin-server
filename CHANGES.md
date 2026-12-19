@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.10
+
+- Load cast and crew in batches on item pages. Fetch smaller TMDb portraits, posters and backdrops when they fit the requested size, and skip unnecessary image conversions.
+- Load up to three item images at once on supported DynApp Agents so artwork downloads can run alongside playback requests.
+
 ## 0.1.9
 
 - Schedule persistent keyframe indexing in the background during library scans with agent 0.1.146 or newer. Unchanged files reuse their indexes. HLS logs show stream selection, channel limits and the reason for conversion.
@@ -11,6 +16,10 @@
 ## 0.1.7
 
 - Preserve compatible H.264 and HEVC video when converting audio to AAC for fragmented MP4 playback. Seek using the original video keyframes. Older agents use the existing full transcode.
+
+## 0.1.6
+
+- Display Windows-1255 subtitles marked as Hebrew correctly in both direct playback and WebVTT conversion.
 
 ## 0.1.5
 

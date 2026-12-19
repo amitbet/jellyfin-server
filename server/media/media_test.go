@@ -458,6 +458,35 @@ func TestSubtitleConversions(t *testing.T) {
 	}
 }
 
+func TestSubtitleCodePages(t *testing.T) {
+	const hebrew = "אפשר להפסיד שם כסף"
+	const legacy = "\xe0\xf4\xf9\xf8 \xec\xe4\xf4\xf1\xe9\xe3 \xf9\xed \xeb\xf1\xf3"
+	for _, tc := range []struct{ lang, input, want string }{
+		{"heb", legacy, hebrew},
+		{"he-IL", legacy, hebrew},
+		{"heb", hebrew, hebrew},
+		{"fre", "caf\xe9", "café"},
+	} {
+		t.Run(tc.lang, func(t *testing.T) {
+			h := newFakeHost(t)
+			l := newFakeLibrary(t)
+			streams := h264aacStreams()
+			streams[3].Language = tc.lang
+			streams[3].Path = "/media/movie.srt"
+			l.addMovie("/media/movie.mkv", streams)
+			h.files[streams[3].Path] = []byte("1\n00:00:01,000 --> 00:00:02,500\n" + tc.input + "\n")
+			for _, file := range []string{"Stream.srt", "Stream.vtt"} {
+				r := mustOK(t)(getSubtitleRoute(ctx("GET", "/", map[string]string{
+					"itemId": movieID, "mediaSourceId": movieID, "index": "3", "file": file,
+				})))
+				if got := decodeBody(t, r); !strings.Contains(got, tc.want) {
+					t.Errorf("%s: got %q, want %q", file, got, tc.want)
+				}
+			}
+		})
+	}
+}
+
 func TestSubtitleRoutes(t *testing.T) {
 	h := newFakeHost(t)
 	l := newFakeLibrary(t)
@@ -797,7 +826,7 @@ func TestWarmMoviePosters(t *testing.T) {
 	downloads := 0
 	netGet = func(url string) ([]byte, string, error) {
 		downloads++
-		if url != posterPreview(it.Images[0].Path) {
+		if url != "https://image.tmdb.org/t/p/w500/poster.jpg" {
 			t.Fatalf("unexpected download %s", url)
 		}
 		return solidPNG(500, 750, color.White), "image/png", nil
@@ -805,7 +834,7 @@ func TestWarmMoviePosters(t *testing.T) {
 	if _, err := warmMoviePosters(0); err != nil {
 		t.Fatal(err)
 	}
-	if !blobExists(remoteImageKey(posterPreview(it.Images[0].Path))) {
+	if !blobExists(remoteImageKey("https://image.tmdb.org/t/p/w500/poster.jpg")) {
 		t.Fatal("poster was not prefetched")
 	}
 	if resizes != 1 {

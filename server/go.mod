@@ -3,7 +3,7 @@ module github.com/amitbet/jellyfin-server/server
 go 1.24.0
 
 require (
-	github.com/amitbet/dynapp-agent/wasmserver v0.0.0-20261219074911-ae071964e9fb
+	github.com/amitbet/dynapp-agent/wasmserver v0.0.0-20261219212812-ddfe3109402b
 	github.com/gorilla/websocket v1.5.3
 	golang.org/x/image v0.36.0
 	golang.org/x/text v0.34.0

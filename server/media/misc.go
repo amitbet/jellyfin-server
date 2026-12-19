@@ -225,7 +225,7 @@ func getLyrics(c *jf.Ctx) (*wasmserver.Response, error) {
 		if strings.HasPrefix(p, blobPathPrefix) {
 			name = strings.TrimPrefix(p, blobPathPrefix)
 		}
-		if d := parseLyricFile(path.Base(name), decodeText(data)); d != nil {
+		if d := parseLyricFile(path.Base(name), decodeText(data, "")); d != nil {
 			return jf.JSON(d)
 		}
 	}

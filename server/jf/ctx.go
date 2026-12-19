@@ -193,6 +193,15 @@ var IsSetupComplete = func() bool { return ServerConfig().IsStartupWizardComplet
 // authorization policy, and Jellyfin's ExceptionMiddleware status mapping.
 func Handle(req *wasmserver.Request, host *wasmserver.Context) (*wasmserver.Response, error) {
 	started := time.Now()
+	if host != nil && host.Isolated {
+		// Workers skip startup and do not see the main runtime's config
+		// invalidations. Refresh policy before applying any access checks.
+		invalidateConfig()
+		if _, err := NamedConfigJSON("network"); err != nil {
+			return &wasmserver.Response{Status: http.StatusServiceUnavailable}, nil
+		}
+		loadBaseURL()
+	}
 	method := strings.ToUpper(req.Method)
 	// IPBasedAccessValidationMiddleware: remote peers need
 	// EnableRemoteAccess and must pass RemoteIPFilter (503 otherwise).

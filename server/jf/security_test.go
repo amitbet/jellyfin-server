@@ -275,3 +275,25 @@ func TestShouldAllowServerAccess(t *testing.T) {
 		t.Fatal("block list")
 	}
 }
+
+func TestIsolatedReadNetworkPolicy(t *testing.T) {
+	startDB(t)
+	req := &wasmserver.Request{Method: "GET", Path: "/Items/1/Images/Primary", RemoteAddr: "203.0.113.4:9000"}
+	ctx := &wasmserver.Context{Public: true, Isolated: true}
+	if !ShouldAllowServerAccess(req.RemoteAddr) {
+		t.Fatal("expected remote access by default")
+	}
+	// Simulate a save in another runtime without invalidating this cache.
+	if err := writeConfigRow("named:network", `{"EnableRemoteAccess":false}`); err != nil {
+		t.Fatal(err)
+	}
+	if r, err := Handle(req, ctx); err != nil || r.Status != 503 {
+		t.Fatalf("stale policy: %+v %v", r, err)
+	}
+	if err := writeConfigRow("named:network", `{"EnableRemoteAccess":true}`); err != nil {
+		t.Fatal(err)
+	}
+	if r, err := Handle(req, ctx); err != nil || r.Status != 404 {
+		t.Fatalf("policy not refreshed: %+v %v", r, err)
+	}
+}

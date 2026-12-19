@@ -149,7 +149,7 @@ func warmMoviePosters(_ int64) (int64, error) {
 	// one resize per tick so playback can suspend work between posters.
 	w, h := 400, 600
 	o := &imageOptions{FillWidth: &w, FillHeight: &h, Quality: 96, Formats: []model.ImageFormat{model.FormatWebp, model.FormatJpg, model.FormatPng}}
-	path, width, height := moviePosterSource(img, o)
+	path, width, height := artworkSource(it.Kind, img, o)
 	if _, err := processImage(path, width, height, img.DateModified, o); err != nil && isRemote(path) {
 		return 5000, nil
 	}
