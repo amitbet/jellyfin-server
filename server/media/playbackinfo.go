@@ -243,6 +243,11 @@ func postPlaybackInfo(c *jf.Ctx) (*wasmserver.Response, error) {
 		if mb == nil {
 			mb = profile.MaxStreamingBitrate
 		}
+		// Track indexes are scoped to one source. With a single source there
+		// is no ambiguity when a client supplies indexes without its ID.
+		if mediaSourceID == "" && len(info.MediaSources) == 1 && (audioIdx != nil || subIdx != nil) {
+			mediaSourceID = info.MediaSources[0].Id
+		}
 		for _, ms := range info.MediaSources {
 			setDeviceSpecificData(c, it, ms, profile, u, mb, start, mediaSourceID, audioIdx, subIdx, maxCh,
 				info.PlaySessionId, enableDirectPlay, enableDirectStream, enableTranscoding, allowVideoCopy, allowAudioCopy, burnIn)

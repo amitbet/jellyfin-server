@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.8
+
+- Select video and audio tracks by stream index for native MKV playback, including compatible HEVC Main 10 and multichannel AAC. Keep separate subtitle tracks available and fall back to FFmpeg for incompatible media.
+
 ## 0.1.7
 
 - Preserve compatible H.264 and HEVC video when converting audio to AAC for fragmented MP4 playback. Seek using the original video keyframes. Older agents use the existing full transcode.

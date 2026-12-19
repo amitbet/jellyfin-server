@@ -632,17 +632,23 @@ func (st *streamState) indexedHLSPlan() []float64 {
 	r := st.Req
 	if st.InputProtocol != model.ProtocolFile || !strings.EqualFold(r.SegmentContainer, "mp4") ||
 		!r.EnableAutoStreamCopy || !r.AllowVideoStreamCopy || st.AudioStream == nil || st.AudioStream.IsExternal ||
-		st.VideoStream.Index != 0 || st.AudioStream.Index < 1 || !st.canStreamCopyVideo(st.VideoStream) ||
+		st.VideoStream.Index < 0 || st.AudioStream.Index < 0 || st.VideoStream.Index == st.AudioStream.Index ||
+		(r.VideoStreamIndex != nil && *r.VideoStreamIndex != st.VideoStream.Index) ||
+		(r.AudioStreamIndex != nil && *r.AudioStreamIndex != st.AudioStream.Index) ||
+		!containsFold([]string{"h264", "hevc", "h265"}, st.VideoStream.Codec) || !st.canStreamCopyVideo(st.VideoStream) ||
 		(st.SubtitleStream != nil && st.SubtitleDeliveryMethod == model.SubtitleEncode) {
 		return nil
 	}
 	spec := wasmserver.TranscodeBody{Path: st.MediaPath, JobID: "plan", Container: "mp4", SegmentFormat: "mp4", SegmentSeconds: float64(st.segmentLength()),
 		VideoStream: &st.VideoStream.Index, AudioStream: &st.AudioStream.Index, VideoCodec: "copy"}
 	switch {
-	case isCopy(st.OutputAudioCodec) && r.AllowAudioStreamCopy && st.AudioStream.Index == 1 &&
-		strings.EqualFold(st.VideoStream.Codec, "h264") && strings.EqualFold(st.AudioStream.Codec, "aac"):
+	case isCopy(st.OutputAudioCodec) && strings.EqualFold(st.AudioStream.Codec, "aac") &&
+		st.canStreamCopyAudio(st.AudioStream, st.SupportedAudioCodecs):
+		if st.User != nil && !st.User.HasPermission(jf.PermEnablePlaybackRemuxing) {
+			return nil
+		}
 		spec.Output, spec.AudioCodec = "hls-remux", "copy"
-	case strings.EqualFold(st.OutputAudioCodec, "aac") && containsFold([]string{"h264", "hevc", "h265"}, st.VideoStream.Codec):
+	case strings.EqualFold(st.OutputAudioCodec, "aac"):
 		if st.User != nil && !st.User.HasPermission(jf.PermEnableAudioPlaybackTranscoding) {
 			return nil
 		}
