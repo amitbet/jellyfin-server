@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.9
+
+- Schedule persistent keyframe indexing in the background during library scans with agent 0.1.146 or newer. Unchanged files reuse their indexes. HLS logs show stream selection, channel limits and the reason for conversion.
+
 ## 0.1.8
 
 - Select video and audio tracks by stream index for native MKV playback, including compatible HEVC Main 10 and multichannel AAC. Keep separate subtitle tracks available and fall back to FFmpeg for incompatible media.

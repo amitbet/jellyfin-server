@@ -605,6 +605,7 @@ func walkFolder(seq int64, libraryID, folderID, path string, full bool) error {
 	if err != nil {
 		return err
 	}
+	queueKeyframes(resolved)
 	if added+updated+len(removed) > 0 {
 		var a, u []string
 		for _, it := range save {

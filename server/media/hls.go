@@ -629,6 +629,7 @@ func hlsSegmentLengthMs(st *streamState) int {
 
 // Older agents and unsupported tracks use the fixed-boundary encoder.
 func (st *streamState) indexedHLSPlan() []float64 {
+	st.indexReason = "incompatible container, tracks or copy settings"
 	r := st.Req
 	if st.InputProtocol != model.ProtocolFile || !strings.EqualFold(r.SegmentContainer, "mp4") ||
 		!r.EnableAutoStreamCopy || !r.AllowVideoStreamCopy || st.AudioStream == nil || st.AudioStream.IsExternal ||
@@ -645,11 +646,13 @@ func (st *streamState) indexedHLSPlan() []float64 {
 	case isCopy(st.OutputAudioCodec) && strings.EqualFold(st.AudioStream.Codec, "aac") &&
 		st.canStreamCopyAudio(st.AudioStream, st.SupportedAudioCodecs):
 		if st.User != nil && !st.User.HasPermission(jf.PermEnablePlaybackRemuxing) {
+			st.indexReason = "remux permission denied"
 			return nil
 		}
 		spec.Output, spec.AudioCodec = "hls-remux", "copy"
 	case strings.EqualFold(st.OutputAudioCodec, "aac"):
 		if st.User != nil && !st.User.HasPermission(jf.PermEnableAudioPlaybackTranscoding) {
+			st.indexReason = "audio conversion permission denied"
 			return nil
 		}
 		spec.Output, spec.AudioCodec = "hls-audio", "aac"
@@ -657,8 +660,12 @@ func (st *streamState) indexedHLSPlan() []float64 {
 		return nil
 	}
 	var durations []float64
+	st.indexReason = spec.Output + " index unavailable (see agent HLS index log)"
 	if err := wasmserver.Call("media.remuxPlan", spec, &durations); err != nil {
 		return nil
+	}
+	if len(durations) > 0 {
+		st.indexReason = ""
 	}
 	return durations
 }
@@ -673,6 +680,23 @@ func (st *streamState) playlistID() string {
 	return "audio"
 }
 
+// Log once per playlist, never per segment. Keep paths, tokens and request
+// parameters out of the log.
+func (st *streamState) logHLSPlan() {
+	if st.VideoStream == nil {
+		return
+	}
+	v, a := st.VideoStream, st.AudioStream
+	videoReason := st.videoCopyReason(v)
+	audioReason := "no audio"
+	ai, ch, limit := -1, 0, 0
+	if a != nil {
+		ai, ch, limit = a.Index, deref(a.Channels), deref(st.requestedAudioChannels(a.Codec))
+		audioReason = st.audioCopyReason(a, st.SupportedAudioCodecs)
+	}
+	wasmserver.Log("info", fmt.Sprintf("HLS route=%s video=%d audio=%d sourceChannels=%d maxChannels=%d videoCopyBlock=%q audioCopyBlock=%q indexBlock=%q", st.playlistID(), v.Index, ai, ch, limit, videoReason, audioReason, st.indexReason))
+}
+
 // variantPlaylist is DynamicHlsController.GetVariantPlaylistInternal.
 func variantPlaylist(c *jf.Ctx, isVideo bool) (*wasmserver.Response, error) {
 	r, err := parseStreamRequest(c, isVideo, "")
@@ -683,6 +707,7 @@ func variantPlaylist(c *jf.Ctx, isVideo bool) (*wasmserver.Response, error) {
 	if err != nil {
 		return nil, err
 	}
+	st.logHLSPlan()
 	if len(st.remuxDurations) > 0 {
 		return m3u8Response(segmentPlaylist(st.remuxDurations, "mp4", "hls1/"+st.playlistID()+"/", queryOf(c).String())), nil
 	}

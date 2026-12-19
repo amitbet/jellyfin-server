@@ -427,3 +427,43 @@ func TestRescanRepairsOnlyMissingMoviePoster(t *testing.T) {
 		t.Fatal("unchanged movie with a poster fetched again")
 	}
 }
+
+func TestScanKeyframeHintsDoNotReprobe(t *testing.T) {
+	e := setup(t)
+	dir := e.addLibrary("Movies", model.CollectionMovies, "Movies")
+	p := filepath.Join(dir, "Movie (2024).mkv")
+	write(t, p, "abc")
+	original := wasmserver.TestHost
+	type hint struct {
+		Path           string
+		Size, Modified int64
+	}
+	var hints []hint
+	wasmserver.TestHost = func(op string, args []byte) []byte {
+		if op != "media.indexKeyframes" {
+			return original(op, args)
+		}
+		var b struct{ Files []hint }
+		if err := json.Unmarshal(args, &b); err != nil {
+			t.Fatal(err)
+		}
+		hints = append(hints, b.Files...)
+		return []byte(`{"result":1}`)
+	}
+	probes := 0
+	scan.Probe = func(file string) ([]byte, error) { probes++; return fakeProbe(file) }
+	t.Cleanup(func() { scan.Probe = fakeProbe })
+	e.runScan()
+	e.runScan()
+	if probes != 1 || len(hints) != 1 || hints[0].Modified == 0 || hints[0].Path != p || hints[0].Size != 3 {
+		t.Fatalf("probes=%d hints=%+v", probes, hints)
+	}
+	now := time.Now().Add(time.Minute)
+	if err := os.Chtimes(p, now, now); err != nil {
+		t.Fatal(err)
+	}
+	e.runScan()
+	if probes != 2 || len(hints) != 2 || hints[1] == hints[0] {
+		t.Fatalf("missing refresh probes=%d hints=%+v", probes, hints)
+	}
+}

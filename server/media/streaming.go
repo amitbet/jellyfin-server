@@ -299,6 +299,7 @@ func parseParams(r *streamRequest) {
 // streamState is StreamState / EncodingJobInfo.
 type streamState struct {
 	remuxDurations          []float64
+	indexReason             string
 	Req                     *streamRequest
 	User                    *jf.User
 	UserAgent               string
@@ -778,7 +779,11 @@ func buildStreamState(c *jf.Ctx, r *streamRequest, isHls bool) (*streamState, er
 		st.OutputVideoBitrate = &vb
 		st.tryStreamCopy()
 		if isHls && isCopy(st.OutputVideoCodec) && st.VideoStream != nil {
-			st.remuxDurations = st.indexedHLSPlan()
+			// A background index can finish after a fixed-length playlist has
+			// been issued. Keep its segments on that playlist's clock.
+			if c.Param("playlistId") != "main" {
+				st.remuxDurations = st.indexedHLSPlan()
+			}
 			if len(st.remuxDurations) > 0 {
 				return st, nil
 			}
@@ -1135,45 +1140,49 @@ func h264ProfileScore(codec, profile string) int {
 
 // canStreamCopyVideo is EncodingHelper.CanStreamCopyVideo.
 func (st *streamState) canStreamCopyVideo(v *model.MediaStream) bool {
+	return st.videoCopyReason(v) == ""
+}
+
+func (st *streamState) videoCopyReason(v *model.MediaStream) string {
 	r := st.Req
 	if !r.AllowVideoStreamCopy {
-		return false
+		return "copy disabled"
 	}
 	if v.IsInterlaced && st.deInterlace(v.Codec, false) {
-		return false
+		return "deinterlacing required"
 	}
 	if v.IsAnamorphic != nil && *v.IsAnamorphic && r.RequireNonAnamorphic {
-		return false
+		return "anamorphic video"
 	}
 	if r.SubtitleStreamIndex != nil && *r.SubtitleStreamIndex >= 0 && st.SubtitleDeliveryMethod == model.SubtitleEncode {
-		return false
+		return "subtitle burn-in"
 	}
 	if strings.EqualFold(v.Codec, "h264") && v.IsAVC != nil && !*v.IsAVC && r.RequireAvc {
-		return false
+		return "AVC required"
 	}
 	if v.Codec == "" || (len(st.SupportedVideoCodecs) != 0 && !containsFold(st.SupportedVideoCodecs, v.Codec)) {
-		return false
+		return "client codec list"
 	}
 	if profiles := st.requestedProfiles(v.Codec); len(profiles) > 0 && v.Profile != "" {
 		if !containsFold(profiles, strings.ReplaceAll(v.Profile, " ", "")) {
 			cur := h264ProfileScore(v.Codec, v.Profile)
 			req := h264ProfileScore(v.Codec, profiles[0])
 			if cur == -1 || cur > req {
-				return false
+				return "profile"
 			}
 		}
 	}
 	if rts := st.requestedRangeTypes(v.Codec); len(rts) > 0 {
 		vrt := v.VideoRangeType()
 		if vrt == model.RangeTypeUnknown {
-			return false
+			return "unknown dynamic range"
 		}
 		has := func(t model.VideoRangeType) bool { return containsFold(rts, string(t)) }
 		if len(rts) == 1 && has(model.RangeTypeSDR) && vrt != model.RangeTypeSDR {
-			return false
+			return "SDR required"
 		}
 		if !has(model.RangeTypeDOVI) && vrt == model.RangeTypeDOVI {
-			return false
+			return "Dolby Vision unsupported"
 		}
 		if !has(vrt) && !((has(model.RangeTypeHDR10) && vrt == model.RangeTypeDOVIWithHDR10) ||
 			(has(model.RangeTypeHLG) && vrt == model.RangeTypeDOVIWithHLG) ||
@@ -1181,14 +1190,14 @@ func (st *streamState) canStreamCopyVideo(v *model.MediaStream) bool {
 			(has(model.RangeTypeHDR10) && vrt == model.RangeTypeHDR10Plus)) {
 			// The host cannot strip dynamic HDR metadata, so refuse
 			// every case upstream would need to remove it.
-			return false
+			return "dynamic range"
 		}
 	}
 	if r.MaxWidth != nil && (v.Width == nil || *v.Width > *r.MaxWidth) {
-		return false
+		return "width"
 	}
 	if r.MaxHeight != nil && (v.Height == nil || *v.Height > *r.MaxHeight) {
-		return false
+		return "height"
 	}
 	fr := r.MaxFramerate
 	if fr == nil {
@@ -1196,62 +1205,69 @@ func (st *streamState) canStreamCopyVideo(v *model.MediaStream) bool {
 	}
 	if fr != nil {
 		if rf := v.ReferenceFrameRate(); rf == nil || *rf > *fr+0.05 {
-			return false
+			return "frame rate"
 		}
 	}
 	if r.VideoBitRate != nil && (v.BitRate == nil || *v.BitRate > *r.VideoBitRate) {
 		if strings.TrimSpace(r.LiveStreamID) == "" || v.BitRate != nil {
-			return false
+			return "bitrate"
 		}
 	}
 	if m := st.requestedVideoBitDepth(v.Codec); m != nil && v.BitDepth != nil && *v.BitDepth > *m {
-		return false
+		return "bit depth"
 	}
 	if m := st.requestedMaxRefFrames(v.Codec); m != nil && v.RefFrames != nil && *v.RefFrames > *m {
-		return false
+		return "reference frames"
 	}
 	if lvl, err := strconv.ParseFloat(strings.TrimSpace(st.requestedLevel(v.Codec)), 64); err == nil {
 		if v.Level != nil && *v.Level > lvl {
-			return false
+			return "level"
 		}
 	}
 	if strings.EqualFold(st.InputContainer, "avi") && strings.EqualFold(v.Codec, "h264") && !(v.IsAVC != nil && *v.IsAVC) {
-		return false
+		return "AVI input"
 	}
-	return true
+	return ""
 }
 
 // canStreamCopyAudio is EncodingHelper.CanStreamCopyAudio.
 func (st *streamState) canStreamCopyAudio(a *model.MediaStream, supported []string) bool {
+	return st.audioCopyReason(a, supported) == ""
+}
+
+func (st *streamState) audioCopyReason(a *model.MediaStream, supported []string) string {
 	r := st.Req
 	if !r.AllowAudioStreamCopy {
-		return false
+		return "copy disabled"
 	}
 	if a.IsExternal {
 		// The host transcoder reads a single input file; an external
 		// audio track cannot be copied into it.
-		return false
+		return "external track"
 	}
 	if m := st.requestedAudioBitDepth(a.Codec); m != nil && a.BitDepth != nil && *a.BitDepth > *m {
-		return false
+		return "bit depth"
 	}
 	if a.Codec == "" || !containsFold(supported, a.Codec) {
-		return false
+		return "client codec list"
 	}
 	if ch := st.requestedAudioChannels(a.Codec); ch != nil {
 		if a.Channels == nil || *a.Channels <= 0 || *a.Channels > *ch {
-			return false
+			return "channel limit"
 		}
 	}
 	if r.AudioSampleRate != nil {
 		if a.SampleRate == nil || *a.SampleRate <= 0 || *a.SampleRate > *r.AudioSampleRate {
-			return false
+			return "sample rate"
 		}
 	}
 	if r.AudioBitRate != nil && a.BitRate != nil && *a.BitRate > *r.AudioBitRate {
-		return false
+		return "bitrate"
 	}
-	return r.EnableAutoStreamCopy
+	if !r.EnableAutoStreamCopy {
+		return "automatic copy disabled"
+	}
+	return ""
 }
 
 // ---- host transcode mapping ----

@@ -46,6 +46,11 @@ func TestMultiTrackHEVC(t *testing.T) {
 	if b == nil || b.Output != "hls-remux" || *b.VideoStream != 1 || *b.AudioStream != 2 || b.BurnSubtitle != nil || b.SegmentIndex != 2 {
 		t.Fatalf("wrong segment %+v", b)
 	}
+	// The index finished after the original encoded playlist was issued.
+	prior := mustOK(t)(hlsSegment(ctx("GET", "/x"+native, map[string]string{"itemId": movieID, "playlistId": "main", "segment": "1.mp4"}), true))
+	if prior.Transcode == nil || prior.Transcode.Output != "hls" || prior.Transcode.VideoCodec == "copy" {
+		t.Fatal("changed clocks mid-playlist")
+	}
 	if !strings.Contains(playlist(q+"&TranscodingMaxAudioChannels=2"), "hls1/audio/") || plan.Output != "hls-audio" || *plan.AudioStream != 2 {
 		t.Fatal("missing downmix")
 	}
