@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.12
+
+- In Firefox, retry a stalled HEVC seek in H.264 at the same position. Keep HEVC when the browser buffers the requested video normally.
+
 ## 0.1.11
 
 - Fix the black screen and persistent loading spinner when Jellyfin Web starts HLS playback or resumes a movie.

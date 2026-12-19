@@ -72,6 +72,7 @@ if (args.has("--web-only")) {
 }
 
 if (args.has("--test")) {
+  execFileSync(process.execPath, ["--test", "scripts/firefox-seek.test.mjs"], { cwd: root, stdio: "inherit" });
   go(["vet", "./..."]);
   go(["test", "./..."]);
 }
@@ -109,7 +110,7 @@ try {
 async function webZip() {
   const cache = join(tmpdir(), "dynapp-jellyfin-server-cache");
   await mkdir(cache, { recursive: true });
-  const zipPath = join(cache, `jellyfin-web-${WEB.version}-${WEB.sha256.slice(0, 12)}-nocjk-worker1.zip`);
+  const zipPath = join(cache, `jellyfin-web-${WEB.version}-${WEB.sha256.slice(0, 12)}-nocjk-worker2.zip`);
   if (existsSync(zipPath)) {
     await checkWebZipSize(zipPath);
     return zipPath;
@@ -242,6 +243,7 @@ async function notices() {
     "  - Jellyfin server 10.11.11 (ported): https://github.com/jellyfin/jellyfin/tree/v10.11.11",
     "  - jellyfin-web 10.11.11 (web.zip): https://github.com/jellyfin/jellyfin-web/tree/v10.11.11",
     "    HLS worker bootstrap and asset URLs repaired in scripts/hls-worker.mjs.",
+    "    Firefox seek recovery added in scripts/firefox-seek.mjs.",
     "    The CJK Noto Sans font subsets (noto-sans-{jp,kr,sc,tc,hk}-*.woff2)",
     "    are left out to fit the package size limit; browsers use system fonts for CJK text.",
     `    built from ${WEB.url}`,

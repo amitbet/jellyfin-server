@@ -1,3 +1,4 @@
+import { recoverFirefoxSeek } from "./firefox-seek.mjs";
 import { createHash } from "node:crypto";
 import { runInNewContext } from "node:vm";
 
@@ -17,16 +18,23 @@ export function repairHlsWorker(entries) {
   chunk.data = Buffer.from(source);
 
   // Keep the webpack runtime and the chunk URL in sync across browser upgrades.
-  const oldHash = chunk.name.split(".")[3];
-  const hash = createHash("sha256").update(chunk.data).digest("hex").slice(0, 20);
-  chunk.name = chunk.name.replace(oldHash, hash);
+  function refresh(entry) {
+    const oldHash = entry.name.match(/\.([a-f0-9]{20})\.chunk\.js$/)[1];
+    const hash = createHash("sha256").update(entry.data).digest("hex").slice(0, 20);
+    entry.name = entry.name.replace(oldHash, hash);
+    replaceOnce("runtime.bundle.js", oldHash, hash);
+    return hash;
+  }
   function replaceOnce(name, before, after) {
     const entry = entries.find(e => e.name === name);
     const text = entry.data.toString();
     if (text.split(before).length !== 2) throw Error("Unexpected HLS reference in " + name);
     entry.data = Buffer.from(text.replace(before, after));
   }
-  replaceOnce("runtime.bundle.js", oldHash, hash);
+  const player = entries.find(e => /^htmlVideoPlayer-plugin\.[a-f0-9]+\.chunk\.js$/.test(e.name));
+  const attach = "c.attachMedia(e),(0,b.EK)(i,c,e,i.onError,a,o)";
+  replaceOnce(player.name, attach, attach + ",(" + recoverFirefoxSeek.toString() + ")(c,e,r)");
+  const hash = refresh(chunk) + refresh(player);
   replaceOnce("index.html", 'src="runtime.bundle.js?', 'src="runtime.bundle.js?hls=' + hash + "&amp;v=");
 }
 
