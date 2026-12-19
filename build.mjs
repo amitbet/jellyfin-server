@@ -110,7 +110,7 @@ try {
 async function webZip() {
   const cache = join(tmpdir(), "dynapp-jellyfin-server-cache");
   await mkdir(cache, { recursive: true });
-  const zipPath = join(cache, `jellyfin-web-${WEB.version}-${WEB.sha256.slice(0, 12)}-nocjk-worker2.zip`);
+  const zipPath = join(cache, `jellyfin-web-${WEB.version}-${WEB.sha256.slice(0, 12)}-nocjk-worker3.zip`);
   if (existsSync(zipPath)) {
     await checkWebZipSize(zipPath);
     return zipPath;

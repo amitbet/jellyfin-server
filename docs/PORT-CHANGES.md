@@ -10,6 +10,10 @@ the behavior with the linked Go implementation and check the cases listed
 here. If upstream solves the same problem, record which local workaround
 can be retired and what still depends on the host.
 
+## 0.1.13
+
+- **Firefox retry buffering** — The [Web retry](../scripts/firefox-seek.mjs) shows a spinner until playback resumes and increases the six-second buffer cap for that retry. The [HLS handler](../server/media/hls.go) releases the old audio job for the same device, item and session. Check a Firefox open-GOP resume and confirm the spinner clears on playing or cancellation and other sessions keep running.
+
 ## 0.1.12
 
 - **Firefox HEVC resume** — Firefox can accept an open-GOP HEVC fragment without buffering the requested time. The [Web player hook](../scripts/firefox-seek.mjs) retries once with H.264 after a completed fragment leaves the target unplayable. Check startup, seek and resume in Firefox with open and closed GOPs. Only stalled seeks should switch codecs. Remove this workaround when upstream handles the empty buffer.

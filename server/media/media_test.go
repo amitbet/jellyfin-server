@@ -926,3 +926,28 @@ func TestNativeHLSPlaylistAndSeek(t *testing.T) {
 		t.Fatal("older host needs encoder fallback")
 	}
 }
+
+func TestFirefoxRetryRetiresOnlySupersededDownmix(t *testing.T) {
+	h := newFakeHost(t)
+	l := newFakeLibrary(t)
+	l.addMovie("/media/movie.mkv", h264aacStreams())
+	for _, j := range []*transcodeJob{
+		{id: "old", playSessionID: "ps1", deviceID: "dev1", itemID: movieID, audioOnly: true},
+		{id: "other", playSessionID: "ps2", deviceID: "dev1", itemID: movieID, audioOnly: true},
+		{id: "device", playSessionID: "ps1", deviceID: "dev2", itemID: movieID, audioOnly: true},
+		{id: "item", playSessionID: "ps1", deviceID: "dev1", itemID: "different", audioOnly: true},
+		{id: "video", playSessionID: "ps1", deviceID: "dev1", itemID: movieID},
+	} {
+		registerJob(j)
+	}
+	for _, segment := range []string{"-1.mp4", "22.mp4"} {
+		q := "/?MediaSourceId=" + movieID + "&VideoCodec=h264&AudioCodec=aac&PlaySessionId=ps1&DeviceId=dev1&SegmentContainer=mp4&AllowVideoStreamCopy=false&FirefoxSeekRetry=true"
+		r := mustOK(t)(hlsSegment(ctx("GET", q, map[string]string{"itemId": movieID, "playlistId": "main", "segment": segment}), true))
+		if r.Transcode == nil || r.Transcode.VideoCodec != "h264" {
+			t.Fatal("missing H.264 retry")
+		}
+	}
+	if len(h.stopped) != 1 || h.stopped[0] != "old" || recentlyStopped("ps1") {
+		t.Fatalf("stopped %v", h.stopped)
+	}
+}

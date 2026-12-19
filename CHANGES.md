@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.13
+
+- Show a spinner while Firefox switches to H.264, stop the previous audio conversion and allow up to 30 seconds of video to buffer ahead during playback.
+
 ## 0.1.12
 
 - In Firefox, retry a stalled HEVC seek in H.264 at the same position. Keep HEVC when the browser buffers the requested video normally.

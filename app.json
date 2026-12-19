@@ -3,7 +3,7 @@
   "id": "jellyfin-server",
   "name": "Jellyfin Server",
   "icon": "icon.svg",
-  "version": "0.1.12",
+  "version": "0.1.13",
   "description": "A Jellyfin-compatible media server that runs inside the DynApp Agent. Stream the movies, shows and music in folders you choose to Jellyfin apps and the Jellyfin web client on your network. Requires DynApp Agent 0.1.138 or newer and ffmpeg for playback conversion.",
   "tags": ["server", "media", "video", "music"],
   "author": {"name": "DynApp"},

@@ -879,9 +879,16 @@ func hlsSegment(c *jf.Ctx, isVideo bool) (*wasmserver.Response, error) {
 		deviceID = deviceIDOf(c)
 	}
 	if jobs[body.JobID] == nil {
+		// The retry uses a different job key. Release only the superseded
+		// downmix for this device and play session before starting H.264.
+		if body.Output == "hls" && body.VideoCodec == "h264" && r.PlaySessionID != "" && deviceID != "" && qbool(c, "FirefoxSeekRetry", false) {
+			killJobs(func(j *transcodeJob) bool {
+				return j.audioOnly && j.playSessionID == r.PlaySessionID && j.deviceID == deviceID && j.itemID == jf.FormatID(r.ItemID)
+			})
+		}
 		reportTranscoding(deviceID, st, body)
 	}
-	registerJob(&transcodeJob{id: body.JobID, playSessionID: r.PlaySessionID, deviceID: deviceID, itemID: jf.FormatID(r.ItemID), kind: "Hls", source: st.MediaSource})
+	registerJob(&transcodeJob{id: body.JobID, playSessionID: r.PlaySessionID, deviceID: deviceID, itemID: jf.FormatID(r.ItemID), kind: "Hls", audioOnly: body.Output == "hls-audio", source: st.MediaSource})
 	ct := MimeType(segmentExtension(r.SegmentContainer))
 	if !isVideo && body.SegmentFormat == "ts" {
 		ct = "video/mp2t"
