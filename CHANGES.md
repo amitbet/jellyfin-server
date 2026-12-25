@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.2
 
 - Read EPUB and comic files much faster during library scans.
 - Libraries and item lists load about twice as fast.

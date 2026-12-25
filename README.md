@@ -144,7 +144,7 @@ re-enabled users.
 ## Build and test
 
 Requirements: Go 1.25+, Node 22+ and `tar`. The `wasmserver` SDK comes
-from `github.com/amitbet/dynapp-agent/wasmserver` (agent 0.1.138+). To work
+from `github.com/amitbet/dynapp-agent/wasmserver` (agent 0.1.156+). To work
 against a local agent checkout, add a `replace` to `server/go.mod`.
 
 ```sh

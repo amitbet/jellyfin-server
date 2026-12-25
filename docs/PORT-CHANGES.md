@@ -10,7 +10,7 @@ the behavior with the linked Go implementation and check the cases listed
 here. If upstream solves the same problem, record which local workaround
 can be retired and what still depends on the host.
 
-## Unreleased
+## 0.2.2
 
 - **Native hashing and unzip** — Item ids (MD5), encoder job ids (SHA-1) and
   EPUB/CBZ entries use the agent through `wasmserver/native` (capability
