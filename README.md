@@ -116,8 +116,7 @@ work:
   also check the user's remote-access permission and parental schedule.
 - **Sign-in throttling.** Password checks (PBKDF2-SHA512, 210 000
   iterations) run natively in the agent (`host.crypto.pbkdf2` with
-  `hash: "SHA-512"`, ~0.1 s); on an agent without it they cost ~2.7 s of the
-  serialized guest CPU. Either way failures are counted per client address and per user name
+  `hash: "SHA-512"`, ~0.1 s). Failures are counted per client address and per user name
   (known or not) in SQLite: after 5 failures each further attempt waits
   1 s, 2 s, 4 s ... up to 15 min, before any hashing; a quiet hour resets
   it. Quick Connect allows 10 pending requests per address.

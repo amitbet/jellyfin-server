@@ -27,6 +27,8 @@ type dtoCtx struct {
 	userData map[string]*UserItemData
 	artists  map[string]string // name → MusicArtist id ("" = none)
 	cfs      []*Item
+	media    *MediaBatch
+	lyrics   map[string]bool
 }
 
 func newDtoCtx() *dtoCtx {
@@ -65,6 +67,12 @@ func ToDtos(items []*Item, opts model.DtoOptions, u *jf.User) ([]model.BaseItemD
 		ctx.userData = m
 	}
 	ctx.preloadMovieParents(visible, opts)
+	if sources := opts.ContainsField("MediaSources"); sources || opts.ContainsField("MediaStreams") {
+		if ctx.media = loadMediaBatch(visible, sources); ctx.media != nil && u != nil {
+			ctx.media.userID, ctx.media.userData = NormalizeID(u.ID), ctx.userData
+		}
+	}
+	ctx.lyrics = lyrics(visible)
 	out := make([]model.BaseItemDto, 0, len(visible))
 	for _, it := range visible {
 		dto, err := ctx.build(it, opts, u, nil)
@@ -143,7 +151,7 @@ func (c *dtoCtx) build(it *Item, opts model.DtoOptions, u *jf.User, owner *Item)
 		if u != nil {
 			uid = u.ID
 		}
-		if ms := MediaSourcesFor(it, uid); ms != nil {
+		if ms := MediaSourcesFor(it, uid, c.media); ms != nil {
 			dto.MediaSources = ms
 		}
 	}
@@ -172,9 +180,11 @@ func (c *dtoCtx) build(it *Item, opts model.DtoOptions, u *jf.User, owner *Item)
 		dto.Etag = MD5Guid(strconv.FormatInt(ticks, 10))
 	}
 	if it.Kind == model.KindAudio {
-		var n []struct{ N int }
-		_ = jf.QueryRows(&n, `SELECT COUNT(*) AS N FROM MediaStreamInfos WHERE ItemId = ? AND StreamType = 5`, it.ID)
-		dto.HasLyrics = model.Ptr(len(n) > 0 && n[0].N > 0)
+		has, ok := c.lyrics[NormalizeID(it.ID)]
+		if !ok {
+			has = lyrics([]*Item{it})[NormalizeID(it.ID)]
+		}
+		dto.HasLyrics = model.Ptr(has)
 	}
 	return dto, nil
 }
@@ -603,9 +613,12 @@ func (c *dtoCtx) attachBasicFields(dto *model.BaseItemDto, it *Item, owner *Item
 		}
 	}
 	if opts.ContainsField("MediaStreams") && HasMediaSources(it.Kind) {
-		streams, err := GetMediaStreams(it.ID)
-		if err != nil {
-			return err
+		streams, ok := c.media.Streams(it.ID)
+		if !ok {
+			var err error
+			if streams, err = GetMediaStreams(it.ID); err != nil {
+				return err
+			}
 		}
 		if streams == nil {
 			streams = []model.MediaStream{}

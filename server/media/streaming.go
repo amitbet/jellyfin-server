@@ -13,7 +13,6 @@
 package media
 
 import (
-	"crypto/sha1"
 	"encoding/hex"
 	"math"
 	"path"
@@ -22,6 +21,7 @@ import (
 	"strings"
 
 	"github.com/amitbet/dynapp-agent/wasmserver"
+	"github.com/amitbet/dynapp-agent/wasmserver/native"
 
 	"github.com/amitbet/jellyfin-server/server/jf"
 	"github.com/amitbet/jellyfin-server/server/media/dlna"
@@ -1408,7 +1408,7 @@ func (st *streamState) transcodeBody(jobID, output string) *wasmserver.Transcode
 func paramsHash(b *wasmserver.TranscodeBody) string {
 	c := *b
 	c.JobID, c.SegmentIndex, c.StartSeconds = "", 0, 0
-	h := sha1.Sum([]byte(strings.Join([]string{c.Path, c.Output, c.Container, c.VideoCodec, c.AudioCodec,
+	h := native.SHA1.Sum([]byte(strings.Join([]string{c.Path, c.Output, c.Container, c.VideoCodec, c.AudioCodec,
 		strconv.FormatInt(c.VideoBitrate, 10), strconv.FormatInt(c.AudioBitrate, 10), strconv.Itoa(c.AudioChannels),
 		strconv.Itoa(c.MaxWidth), strconv.Itoa(c.MaxHeight), strconv.FormatFloat(c.MaxFramerate, 'f', 3, 64),
 		ip(c.VideoStream), ip(c.AudioStream), ip(c.BurnSubtitle), strconv.FormatFloat(c.SegmentSeconds, 'f', 3, 64), c.SegmentFormat}, "|")))

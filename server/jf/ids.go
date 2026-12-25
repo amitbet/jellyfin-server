@@ -21,13 +21,14 @@
 package jf
 
 import (
-	"crypto/md5"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
 	"strings"
 	"time"
 	"unicode/utf16"
+
+	"github.com/amitbet/dynapp-agent/wasmserver/native"
 )
 
 // EmptyID is Guid.Empty in "N" format.
@@ -122,7 +123,7 @@ func MD5ID(s string) string {
 		buf[2*i] = byte(c)
 		buf[2*i+1] = byte(c >> 8)
 	}
-	return GuidFromBytes(md5.Sum(buf))
+	return GuidFromBytes(native.SumMD5(buf))
 }
 
 // ---- time ----

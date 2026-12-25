@@ -1,5 +1,7 @@
 github.com/amitbet/dynapp-agent/wasmserver v0.0.0-20261219212812-ddfe3109402b h1:Z3Alr6QcBHlqH8MDF10X86WnAebS1tkdbU+lALCUDSs=
 github.com/amitbet/dynapp-agent/wasmserver v0.0.0-20261219212812-ddfe3109402b/go.mod h1:12yfnLfrtvUnIDrfJBx7X4BfOIsgN6qPs6GD/X+fscU=
+github.com/amitbet/dynapp-agent/wasmserver v0.0.0-20261225083025-5cd71f458e78 h1:ld0Cnt4nhAzhwuKIzv3z+GgAleQuBFJrHcdbSQnyNsc=
+github.com/amitbet/dynapp-agent/wasmserver v0.0.0-20261225083025-5cd71f458e78/go.mod h1:12yfnLfrtvUnIDrfJBx7X4BfOIsgN6qPs6GD/X+fscU=
 github.com/andybalholm/brotli v1.2.2 h1:HzTuoo2ErYQqf5qvcJInB8uvqSVxRttzkFexPWtnceM=
 github.com/andybalholm/brotli v1.2.2/go.mod h1:rzTDkvFWvIrjDXZHkuS16NPggd91W3kUSvPlQ1pLaKY=
 github.com/bodgit/plumbing v1.3.0 h1:pf9Itz1JOQgn7vEOE7v7nlEfBykYqvUYioC61TwWCFU=

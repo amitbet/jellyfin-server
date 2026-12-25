@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Read EPUB and comic files much faster during library scans.
+- Libraries and item lists load about twice as fast.
+
 ## 0.2.1
 
 - Scan All Libraries now shows that a scan is running as soon as the server queues it, even for scans that finish in one batch.

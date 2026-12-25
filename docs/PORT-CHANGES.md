@@ -10,6 +10,23 @@ the behavior with the linked Go implementation and check the cases listed
 here. If upstream solves the same problem, record which local workaround
 can be retired and what still depends on the host.
 
+## Unreleased
+
+- **Native hashing and unzip** — Item ids (MD5), encoder job ids (SHA-1) and
+  EPUB/CBZ entries use the agent through `wasmserver/native` (capability
+  `native.v1`), with the same results as the C# classes. File reads arrive
+  as raw bytes instead of base64. [Password hashing](../server/jf/pbkdf2.go)
+  no longer probes for agents without SHA-512 support. Covered by the item
+  id facts and TestPBKDF2SHA512Host.
+- **Binary database rows** — `jf.QueryRows` receives rows as binary frames
+  instead of JSON through the updated `wasmserver`; no query changed. Item
+  lists take less than half the time with the same responses.
+- **Batched media sources** — A page of items reads its streams, attachments,
+  segments, lyrics and remembered tracks with a few queries through
+  [MediaBatch](../server/library/mediabatch.go) instead of about four per
+  item. Alternate versions outside the page are still read one by one.
+  TestMediaBatchMatchesSingleItems compares pages with single items.
+
 ## 0.2.1
 
 - **Scan All Libraries** — [RequestScan](../server/library/scan/scan.go)

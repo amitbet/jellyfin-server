@@ -9,7 +9,6 @@
 package library
 
 import (
-	"crypto/md5"
 	"crypto/rand"
 	"encoding/binary"
 	"encoding/hex"
@@ -19,6 +18,8 @@ import (
 	"unicode/utf16"
 
 	"golang.org/x/text/unicode/norm"
+
+	"github.com/amitbet/dynapp-agent/wasmserver/native"
 )
 
 // NormalizeID accepts "N" (32 hex) and "D" (dashed, braces) GUID forms and
@@ -69,7 +70,7 @@ func MD5Guid(s string) string {
 	for i, c := range u {
 		binary.LittleEndian.PutUint16(buf[2*i:], c)
 	}
-	h := md5.Sum(buf)
+	h := native.SumMD5(buf)
 	b := []byte{h[3], h[2], h[1], h[0], h[5], h[4], h[7], h[6], h[8], h[9], h[10], h[11], h[12], h[13], h[14], h[15]}
 	return hex.EncodeToString(b)
 }

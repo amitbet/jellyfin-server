@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/amitbet/dynapp-agent/wasmserver"
+	"github.com/amitbet/dynapp-agent/wasmserver/native"
 	"github.com/amitbet/jellyfin-server/server/library"
 	"github.com/amitbet/jellyfin-server/server/model"
 	"github.com/amitbet/jellyfin-server/server/naming"
@@ -71,15 +72,14 @@ func readBounded(r io.Reader, limit int) []byte {
 	return data
 }
 func zipData(f *zip.File, limit int) []byte {
-	if f == nil || f.UncompressedSize64 > uint64(limit) {
+	if f == nil {
 		return nil
 	}
-	r, err := f.Open()
+	data, err := native.ReadZipFile(f, int64(limit))
 	if err != nil {
 		return nil
 	}
-	defer r.Close()
-	return readBounded(r, limit)
+	return data
 }
 
 func readEPUB(it *library.Item, z *zip.Reader) []byte {

@@ -568,7 +568,7 @@ func getSubtitle(c *jf.Ctx, format string, start int64) (*wasmserver.Response, e
 		}
 	}
 	if format == "" {
-		for _, s := range staticSources(it) {
+		for _, s := range staticSources(it, nil) {
 			if s.Id == orStr(mediaSourceID, it.ID) {
 				if st := s.GetMediaStream(model.StreamSubtitle, index); st != nil {
 					return fileOrBlob(st.Path, MimeType(st.Path)), nil

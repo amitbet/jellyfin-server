@@ -858,27 +858,31 @@ func GetMediaStreams(itemID string) ([]model.MediaStream, error) {
 		return nil, err
 	}
 	out := make([]model.MediaStream, len(rows))
-	for i, r := range rows {
-		s := model.MediaStream{
-			Index: r.StreamIndex, Type: model.MediaStreamTypeFromNumber(r.StreamType), Codec: str(r.Codec), Language: str(r.Language),
-			ChannelLayout: str(r.ChannelLayout), Profile: str(r.Profile), AspectRatio: str(r.AspectRatio), Path: str(r.Path),
-			IsInterlaced: bool(r.IsInterlaced), BitRate: r.BitRate, Channels: r.Channels, SampleRate: r.SampleRate,
-			IsDefault: bool(r.IsDefault), IsForced: bool(r.IsForced), IsExternal: bool(r.IsExternal), Height: r.Height, Width: r.Width,
-			AverageFrameRate: r.AverageFrameRate, RealFrameRate: r.RealFrameRate, Level: r.Level, PixelFormat: str(r.PixelFormat),
-			BitDepth: r.BitDepth, IsAnamorphic: boolPtr(r.IsAnamorphic), RefFrames: r.RefFrames, CodecTag: str(r.CodecTag),
-			Comment: str(r.Comment), NalLengthSize: str(r.NalLengthSize), IsAVC: boolPtr(r.IsAvc), Title: str(r.Title),
-			TimeBase: str(r.TimeBase), CodecTimeBase: str(r.CodecTimeBase), ColorPrimaries: str(r.ColorPrimaries),
-			ColorSpace: str(r.ColorSpace), ColorTransfer: str(r.ColorTransfer), DvVersionMajor: r.DvVersionMajor,
-			DvVersionMinor: r.DvVersionMinor, DvProfile: r.DvProfile, DvLevel: r.DvLevel, RpuPresentFlag: r.RpuPresentFlag,
-			ElPresentFlag: r.ElPresentFlag, BlPresentFlag: r.BlPresentFlag, DvBlSignalCompatibilityId: r.DvBlSignalCompatibilityId,
-			Rotation: r.Rotation, Hdr10PlusPresentFlag: boolPtr(r.Hdr10PlusPresentFlag),
-		}
-		if r.IsHearingImpaired != nil {
-			s.IsHearingImpaired = bool(*r.IsHearingImpaired)
-		}
-		out[i] = s
+	for i := range rows {
+		out[i] = rows[i].toStream()
 	}
 	return out, nil
+}
+
+func (r *streamRow) toStream() model.MediaStream {
+	s := model.MediaStream{
+		Index: r.StreamIndex, Type: model.MediaStreamTypeFromNumber(r.StreamType), Codec: str(r.Codec), Language: str(r.Language),
+		ChannelLayout: str(r.ChannelLayout), Profile: str(r.Profile), AspectRatio: str(r.AspectRatio), Path: str(r.Path),
+		IsInterlaced: bool(r.IsInterlaced), BitRate: r.BitRate, Channels: r.Channels, SampleRate: r.SampleRate,
+		IsDefault: bool(r.IsDefault), IsForced: bool(r.IsForced), IsExternal: bool(r.IsExternal), Height: r.Height, Width: r.Width,
+		AverageFrameRate: r.AverageFrameRate, RealFrameRate: r.RealFrameRate, Level: r.Level, PixelFormat: str(r.PixelFormat),
+		BitDepth: r.BitDepth, IsAnamorphic: boolPtr(r.IsAnamorphic), RefFrames: r.RefFrames, CodecTag: str(r.CodecTag),
+		Comment: str(r.Comment), NalLengthSize: str(r.NalLengthSize), IsAVC: boolPtr(r.IsAvc), Title: str(r.Title),
+		TimeBase: str(r.TimeBase), CodecTimeBase: str(r.CodecTimeBase), ColorPrimaries: str(r.ColorPrimaries),
+		ColorSpace: str(r.ColorSpace), ColorTransfer: str(r.ColorTransfer), DvVersionMajor: r.DvVersionMajor,
+		DvVersionMinor: r.DvVersionMinor, DvProfile: r.DvProfile, DvLevel: r.DvLevel, RpuPresentFlag: r.RpuPresentFlag,
+		ElPresentFlag: r.ElPresentFlag, BlPresentFlag: r.BlPresentFlag, DvBlSignalCompatibilityId: r.DvBlSignalCompatibilityId,
+		Rotation: r.Rotation, Hdr10PlusPresentFlag: boolPtr(r.Hdr10PlusPresentFlag),
+	}
+	if r.IsHearingImpaired != nil {
+		s.IsHearingImpaired = bool(*r.IsHearingImpaired)
+	}
+	return s
 }
 
 // SaveAttachments replaces the item's attachments (AttachmentStreamInfos).
@@ -898,18 +902,27 @@ func SaveAttachments(itemID string, attachments []model.MediaAttachment) error {
 	})
 }
 
+type attachmentRow struct {
+	ItemId                                       string
+	Index                                        int
+	Codec, CodecTag, Comment, Filename, MimeType *string
+}
+
+const attachmentCols = `ItemId, "Index" AS "Index", Codec, CodecTag, Comment, Filename, MimeType`
+
+func (r *attachmentRow) toAttachment() model.MediaAttachment {
+	return model.MediaAttachment{Index: r.Index, Codec: str(r.Codec), CodecTag: str(r.CodecTag), Comment: str(r.Comment), FileName: str(r.Filename), MimeType: str(r.MimeType)}
+}
+
 // GetAttachments returns the item's attachments ordered by index.
 func GetAttachments(itemID string) ([]model.MediaAttachment, error) {
-	var rows []struct {
-		Index                                        int
-		Codec, CodecTag, Comment, Filename, MimeType *string
-	}
-	if err := jf.QueryRows(&rows, `SELECT "Index" AS "Index", Codec, CodecTag, Comment, Filename, MimeType FROM AttachmentStreamInfos WHERE ItemId = ? ORDER BY "Index"`, NormalizeID(itemID)); err != nil {
+	var rows []attachmentRow
+	if err := jf.QueryRows(&rows, `SELECT `+attachmentCols+` FROM AttachmentStreamInfos WHERE ItemId = ? ORDER BY "Index"`, NormalizeID(itemID)); err != nil {
 		return nil, err
 	}
 	out := make([]model.MediaAttachment, len(rows))
-	for i, r := range rows {
-		out[i] = model.MediaAttachment{Index: r.Index, Codec: str(r.Codec), CodecTag: str(r.CodecTag), Comment: str(r.Comment), FileName: str(r.Filename), MimeType: str(r.MimeType)}
+	for i := range rows {
+		out[i] = rows[i].toAttachment()
 	}
 	return out, nil
 }

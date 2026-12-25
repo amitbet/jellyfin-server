@@ -42,8 +42,9 @@ var ApplyRemoteSearchHook = func(itemID string, body json.RawMessage, replaceAll
 // MediaSourcesFor returns the item's static media sources
 // (MediaSourceManager.GetStaticMediaSources). The media package sets it;
 // the result is placed in BaseItemDto.MediaSources ([]model.MediaSourceInfo).
-// nil means "not available" and leaves the field unset.
-var MediaSourcesFor = func(it *Item, userID string) any { return nil }
+// nil means "not available" and leaves the field unset. batch (may be nil)
+// holds rows already read for the page the item is on.
+var MediaSourcesFor = func(it *Item, userID string, batch *MediaBatch) any { return nil }
 
 // Publish sends a server event to WebSocket clients (UserDataChanged,
 // LibraryChanged). The core package wires it to its session messaging.

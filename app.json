@@ -19,7 +19,7 @@
     "entry": "server.wasm",
     "minAgentVersion": "0.1.138",
     "isolatedJobs": true,
-    "requires": ["runtime.wasm", "jobs.isolated", "http.public", "ws", "body.stream", "fs.read", "media.tools", "media.transcode"],
+    "requires": ["runtime.wasm", "native.v1", "jobs.isolated", "http.public", "ws", "body.stream", "fs.read", "media.tools", "media.transcode"],
     "provides": [{"api": "amit-bet/jellyfin", "v": 1}],
     "apps": ["amit-bet/jellyfin"],
     "http": {"port": 8096, "websocket": ["/socket", "/embywebsocket"], "lan": true},

@@ -25,12 +25,12 @@ import (
 )
 
 func init() {
-	library.MediaSourcesFor = func(it *library.Item, userID string) any {
+	library.MediaSourcesFor = func(it *library.Item, userID string, batch *library.MediaBatch) any {
 		var u *jf.User
 		if userID != "" {
 			u, _ = getUser(userID)
 		}
-		if s := SourcesFor(it, u); s != nil {
+		if s := sourcesFor(it, u, batch); s != nil {
 			return s
 		}
 		return nil
@@ -106,10 +106,13 @@ func supportsDirectStream(p string, protocol model.MediaProtocol) bool {
 
 // itemStreams loads an item's streams with the repository's post-processing
 // (B→T language codes, localized labels, SupportsExternalStream).
-func itemStreams(itemID string) []*model.MediaStream {
-	streams, err := getStreams(itemID)
-	if err != nil {
-		return []*model.MediaStream{}
+func itemStreams(itemID string, batch *library.MediaBatch) []*model.MediaStream {
+	streams, ok := batch.Streams(itemID)
+	if !ok {
+		var err error
+		if streams, err = getStreams(itemID); err != nil {
+			return []*model.MediaStream{}
+		}
 	}
 	out := make([]*model.MediaStream, 0, len(streams))
 	for i := range streams {
@@ -188,17 +191,19 @@ func mediaSourceName(owner, it *library.Item) string {
 }
 
 // versionInfo is BaseItem.GetVersionInfo.
-func versionInfo(owner, it *library.Item, t model.MediaSourceType) *model.MediaSourceInfo {
+func versionInfo(owner, it *library.Item, t model.MediaSourceType, batch *library.MediaBatch) *model.MediaSourceInfo {
 	protocol := GetPathProtocol(it.Path)
 	info := model.NewMediaSourceInfo()
 	info.Id = it.ID
 	info.Protocol = protocol
-	info.MediaStreams = itemStreams(it.ID)
-	if atts, err := getAttachments(it.ID); err == nil {
-		for i := range atts {
-			a := atts[i]
-			info.MediaAttachments = append(info.MediaAttachments, &a)
-		}
+	info.MediaStreams = itemStreams(it.ID, batch)
+	atts, ok := batch.Attachments(it.ID)
+	if !ok {
+		atts, _ = getAttachments(it.ID)
+	}
+	for i := range atts {
+		a := atts[i]
+		info.MediaAttachments = append(info.MediaAttachments, &a)
 	}
 	info.Name = mediaSourceName(owner, it)
 	info.Path = it.Path
@@ -206,7 +211,11 @@ func versionInfo(owner, it *library.Item, t model.MediaSourceType) *model.MediaS
 	info.Container = it.Data.Container
 	info.Size = it.Size
 	info.Type = t
-	info.HasSegments = (isVideoItem(it) || it.MediaType == "Audio") && protocol == model.ProtocolFile && hasSegments(it.ID)
+	if (isVideoItem(it) || it.MediaType == "Audio") && protocol == model.ProtocolFile {
+		if info.HasSegments, ok = batch.HasSegments(it.ID); !ok {
+			info.HasSegments = hasSegments(it.ID)
+		}
+	}
 	if info.Path == "" {
 		info.Type = model.SourceTypePlaceholder
 	}
@@ -302,10 +311,10 @@ func mediaSourceItems(it *library.Item) []struct {
 }
 
 // staticSources is BaseItem.GetMediaSources(enablePathSubstitution).
-func staticSources(it *library.Item) []*model.MediaSourceInfo {
+func staticSources(it *library.Item, batch *library.MediaBatch) []*model.MediaSourceInfo {
 	var out []*model.MediaSourceInfo
 	for _, e := range mediaSourceItems(it) {
-		out = append(out, versionInfo(it, e.it, e.t))
+		out = append(out, versionInfo(it, e.it, e.t, batch))
 	}
 	sort.SliceStable(out, func(i, j int) bool {
 		a, b := out[i], out[j]
@@ -332,10 +341,15 @@ func widthOf(m *model.MediaSourceInfo) int {
 
 // SourcesFor is MediaSourceManager.GetStaticMediaSources(item, true, user).
 func SourcesFor(it *library.Item, user *jf.User) []*model.MediaSourceInfo {
+	return sourcesFor(it, user, nil)
+}
+
+// sourcesFor is SourcesFor with rows already read for a page of items.
+func sourcesFor(it *library.Item, user *jf.User, batch *library.MediaBatch) []*model.MediaSourceInfo {
 	if it == nil || !library.HasMediaSources(it.Kind) {
 		return nil
 	}
-	sources := staticSources(it)
+	sources := staticSources(it, batch)
 	if user != nil {
 		allowed := sources[:0]
 		for _, s := range sources {
@@ -351,7 +365,7 @@ func SourcesFor(it *library.Item, user *jf.User) []*model.MediaSourceInfo {
 			if it.Kind == model.KindLiveTvChannel {
 				continue
 			}
-			setDefaultAudioAndSubtitleStreamIndices(version, s, user)
+			setDefaultAudioAndSubtitleStreamIndices(version, s, user, batch)
 			switch it.MediaType {
 			case "Audio":
 				s.SupportsTranscoding = user.HasPermission(jf.PermEnableAudioPlaybackTranscoding)
@@ -412,10 +426,15 @@ func normalizeLanguages(lang string) []string {
 	return []string{lang}
 }
 
-func setDefaultAudioAndSubtitleStreamIndices(it *library.Item, s *model.MediaSourceInfo, u *jf.User) {
+func setDefaultAudioAndSubtitleStreamIndices(it *library.Item, s *model.MediaSourceInfo, u *jf.User, batch *library.MediaBatch) {
 	switch it.MediaType {
 	case "Video", "":
-		ua, us := userStreamSelection(u.ID, it)
+		var ua, us *int
+		if d, ok := batch.UserData(u.ID, it); ok {
+			ua, us = d.AudioStreamIndex, d.SubtitleStreamIndex
+		} else {
+			ua, us = userStreamSelection(u.ID, it)
+		}
 		allow := true // EnableRememberingTrackSelections
 		setDefaultAudioStreamIndex(s, ua, u, allow)
 		setDefaultSubtitleStreamIndex(s, us, u, allow)
